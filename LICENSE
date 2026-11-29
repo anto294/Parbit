@@ -22,7 +22,7 @@ SOFTWARE.
 
 ---
 
-bin/par2.exe is par2cmdline 2.0.0 (https://github.com/Parchive/par2cmdline),
+bin/par2.exe (in the Windows package) is par2cmdline 2.0.0 (https://github.com/Parchive/par2cmdline),
 distributed unmodified under the GNU General Public License version 2; see
-bin/COPYING-par2.txt. Its source code is attached to every Parbit release as
+bin/COPYING-par2.txt. Its source code is attached to every Parbit Windows release as
 par2cmdline-2.0.0-source.tar.gz.

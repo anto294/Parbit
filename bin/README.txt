@@ -5,4 +5,4 @@ par2.exe — par2cmdline 2.0.0, Windows x64, unmodified official build
   par2.exe SHA-256: 8892da451544efc5156f39c8312d364dcf110fa0811d987700f35a0622158c4a
 
 License: GNU GPL version 2 (COPYING-par2.txt). Source code: attached to each Parbit
-release as par2cmdline-2.0.0-source.tar.gz, and at the URL above.
+Windows release as par2cmdline-2.0.0-source.tar.gz, and at the URL above.

@@ -1,38 +1,19 @@
 # Parbit
 
-Protects the files in a `parbit/` folder against bit rot and bad sectors using
-[par2](https://github.com/Parchive/par2cmdline). Parity is kept per file, so adding,
-editing or deleting a file only touches its own parity.
+**Keep your files safe from bit rot and bad sectors.** Parbit watches a folder and keeps
+[par2](https://github.com/Parchive/par2cmdline) recovery data for every file in it, so
+silent corruption is found and repaired, instead of being discovered years later in a
+photo that won't open.
 
-Runs on **Linux** (`parbit.sh`) and **Windows** (`parbit.bat`, beta, see
-[Windows](#windows)), with the same on-disk format: one drive can be protected and
-checked from both.
-
-## Download
-
-Get `Parbit-<version>.zip` from the [latest release](https://github.com/anto294/Parbit/releases/latest)
-and unpack it at the root of the drive (or anywhere): you get the scripts, the Windows
-`par2.exe` and an empty `parbit/` folder for the files to protect.
-
-- **Linux:** requires `par2` (Arch: `sudo pacman -S par2cmdline`, Debian/Ubuntu:
-  `sudo apt install par2`). Optional: `notify-send` for desktop notifications,
-  `systemctl --user` for scheduled checks.
-- **Windows 10/11:** nothing to install, `par2.exe` is included.
-
-## Quick start
-
-Put `parbit.sh` next to a folder called `parbit/` and run it in a terminal:
+[![Latest release](https://img.shields.io/github/v/release/anto294/Parbit)](https://github.com/anto294/Parbit/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+![Linux](https://img.shields.io/badge/Linux-stable-green)
+![Windows](https://img.shields.io/badge/Windows-beta-orange)
 
 ```
-./parbit.sh
-```
-
-That opens the interactive menu (it offers to create `parbit/` if missing):
-
-```
-parbit 2.1  /media/disk
+parbit 2.1  /media/archive
   1520 files protected (212.4GB), redundancy 20%
-  Pending: 3 new, 1 modified, 0 deleted
+  Pending: 3 new, 1 modified, 0 deleted, 0 moved
   Last verify: 2026-05-02 10:14:03 (208 days ago) — time for a verify
   Schedule: off
 
@@ -41,154 +22,88 @@ parbit 2.1  /media/disk
   3  Repair               verify and fix damaged files
   4  Status               details and pending changes
   5  Verify a path…       check only a file or folder
-  6  Settings
-  7  Ignore list
-  8  Schedule automatic checks
-  9  Activity log
-  0  Reset (delete all parity)
-  h  Help     q  Quit
+  ...
 ```
 
-Outside a terminal (cron, scripts) running it with no arguments does `update`.
+## Why Parbit
 
-## Commands
+Hard disks, SSDs and USB sticks occasionally return wrong data without reporting any
+error: a flipped bit, a sector that went bad while the drive sat in a drawer. Backups
+don't help if they copy the damage too. Parbit stores a few percent of recovery data
+next to your files and checks them when you ask, or on a schedule.
 
-```
-update [--rebuild]     protect new/modified files, drop parity of deleted files
-                       --rebuild also redoes files made with another redundancy
-verify [path…]         check integrity (all files, or just these paths);
-                       in a terminal it offers to repair what it finds
-repair [path…]         verify and repair damaged files
-status                 protected files, sizes, pending changes, last runs
-auto                   update + repair (or verify), for cron and timers
-schedule [daily|weekly|monthly|off|status]
-                       run 'auto' periodically with a systemd user timer
-config [key [value]]   show or change settings
-ignore                 edit the ignore list
-log [lines]            show the activity log
-reset                  delete all parity files (data is never touched)
-menu | help
-```
+- **Per-file parity.** Adding, editing or deleting a file only touches its own parity:
+  there's no huge archive to rebuild.
+- **Smart about changes.** Edited files get new parity. Moved and renamed files keep
+  theirs, with nothing recomputed. A timestamp shifted by a time-zone change is told
+  apart from real damage.
+- **Safe by design.** File contents are only ever written to repair them. Parity is
+  built aside and swapped in, interrupted runs are recovered, and if half your files
+  vanish at once (drive not mounted?) Parbit asks before dropping their parity.
+- **Linux and Windows, one drive.** Same commands and same on-disk format: protect an
+  external drive on one system, check it on the other.
+- **Nothing to set up.** One script (plus `par2.exe` on Windows), an interactive menu,
+  plain-text settings next to your data.
 
-Options: `-y` yes to every question, `-n` dry run (preview `update`), `-v` list every
-file, `-q` only print problems, `--no-color`, `-V` version.
+## Quick start
 
-Exit codes: `0` ok, `1` damaged but repairable, `2` unrecoverable or errors, `3` usage error.
+Linux and Windows have separate packages on the [releases page](https://github.com/anto294/Parbit/releases).
+Unpack yours where you want to keep protected files, for example at the root of an
+external drive. You get the script and an empty `parbit/` folder: put the files to
+protect there.
 
-## Settings
-
-Stored in `.parbit.conf`, changed via the menu or `./parbit.sh config <key> <value>`.
-
-| Key | Default | Meaning |
-|---|---|---|
-| `REDUNDANCY` | 20 | % of recovery data per file (`PARBIT_REDUNDANCY` env overrides) |
-| `NOTIFY` | problems | desktop notifications: `all`, `problems`, `off` |
-| `KEEP_DAMAGED` | no | `yes`: keep damaged copies in `.parbit-quarantine/` after a repair |
-| `AUTO_REPAIR` | yes | `no`: scheduled runs only verify and notify |
-| `DELETE_GUARD` | 50 | if this % of protected files vanished, ask before dropping their parity |
-| `VERIFY_REMIND` | 180 | remind when the last full verify is older than this many days (0 = off) |
-| `JOBS` | 1 | files verified in parallel; on an SSD with many small files try the CPU count, on a hard disk keep 1 |
-
-Changing the redundancy only applies to new/edited files; `update --rebuild` (or the
-prompt shown when you change it) redoes the existing ones. Each file is verified before
-its parity is rebuilt: a damaged one keeps its old parity, so it can still be repaired.
-
-## Ignore list
-
-`.parbitignore`, one pattern per line (`./parbit.sh ignore` opens it in your editor):
+**Linux:** download `Parbit-<version>-linux.tar.gz` from the
+[latest release](https://github.com/anto294/Parbit/releases/latest). Install par2 (`sudo pacman -S par2cmdline`, `sudo apt install par2` or
+`sudo dnf install par2cmdline`), then:
 
 ```
-*.tmp          files with this name at any depth
-cache          a file or folder called "cache" at any depth
-videos/*.mkv   a path pattern
+./parbit.sh            # interactive menu
+./parbit.sh update     # protect new and changed files
+./parbit.sh verify     # check everything, offers to repair
 ```
 
-Empty files and symlinks are never protected, nor are files whose name contains a line
-break (they are listed with a warning). When a file that had parity becomes ignored,
-empty or a symlink, its parity is dropped at the next `update` (this does not trigger
-the mass-deletion guard).
+**Windows 10/11 (beta):** download `Parbit-<version>-windows.zip` from the release
+named *for Windows*. Nothing to install (`par2.exe` is included): double-click
+`parbit.bat`, or run `parbit.bat update` and `parbit.bat verify` in a terminal.
 
-## How it works
+Using one drive on both systems? Unpack both packages in the same folder.
 
-- Parity lives in the hidden folder `.parbit/`, which mirrors `parbit/`: each file gets
-  its own folder, e.g. `parbit/photos/a.jpg` → `.parbit/photos/a.jpg/{data.par2, data.vol*.par2, .parbit-meta}`.
-- `.parbit-meta` records size, modification time and redundancy at protection time:
-  - size/mtime changed → you edited the file; `update` rebuilds its parity.
-  - size/mtime unchanged but content differs → bit rot; `verify` reports it, `repair` fixes it.
-- **Moved or renamed files** (a vanished and a new file with the same size and mtime,
-  when the match is unambiguous) are not re-protected: `update` just moves their parity
-  folder, which is instant and keeps the original parity, so earlier damage can't be
-  baked in. The parity set keeps the old name (`name=` in `.parbit-meta`); during
-  `verify`/`repair` the file is renamed back to it for the moment par2 needs, then
-  returned. A journal (`.parbit.journal`) restores it at the next run if that is
-  interrupted. If the old name is now taken by another file, a scratch link/copy is
-  used instead.
-- Same size but a new timestamp (time-zone/DST shift on exFAT/FAT drives used on
-  Windows or macOS, or a `touch`) → the content is checked first: if intact only the
-  timestamp is recorded; if damaged and the shift is a whole number of quarter hours,
-  it is reported as damage and the old parity is kept for `repair`, never rebuilt.
-- Block size is chosen per file (4 KiB blocks up to ~8 MB, 2000 blocks above), so a bad
-  sector costs one block and small files don't get oversized parity.
-- A repair runs par2 on a scratch link to the file, then writes the fixed content over
-  the original in place: owner, permissions, ACLs and hard links are kept, the original
-  mtime is restored (so the next `update` has nothing to redo), and with `KEEP_DAMAGED=yes`
-  the damaged copy goes to `.parbit-quarantine/`. If the write fails (e.g. disk full) the
-  repaired copy is saved there as `<name>.repaired`.
-- Files whose path contains `*` or `?` (which par2 treats as wildcards) are processed
-  through a temporary hard link; this is transparent.
-- Parity is built in a temp folder and swapped in, so an interrupted run never leaves a
-  half-written set. Only one instance runs at a time.
-- **Mass-deletion guard:** if many protected files disappear at once (e.g. the drive is
-  not mounted properly), their parity is kept until you confirm (`update -y`).
-- Everything is logged to `.parbit.log` (rotated to `.parbit.log.1` above 1 MB); last
-  runs are tracked in `.parbit.state`.
+From then on, run **Update** whenever you add or change files, and **Verify** every few
+months (or let a schedule do it). The [user guide](docs/guide.md) walks you through it.
 
-par2 protects against damage, not against losing the drive: the parity is on the same
-disk as the data. Keep a separate backup of anything irreplaceable.
+## Everyday commands
 
-## Scheduling
+| You want to… | Run |
+|---|---|
+| protect new and edited files | `parbit.sh update` |
+| see what's protected and what's pending | `parbit.sh status` |
+| check every file | `parbit.sh verify` |
+| check and fix damaged files | `parbit.sh repair` |
+| check just one folder | `parbit.sh verify parbit/photos` |
+| check automatically every week | `parbit.sh schedule weekly` |
+| change the amount of recovery data | `parbit.sh config REDUNDANCY 10` |
 
-`./parbit.sh schedule weekly` installs a systemd user timer (`~/.config/systemd/user/parbit-*.timer`)
-that runs `auto` at low CPU/IO priority and notifies you of problems. While the drive is
-not mounted the run is skipped quietly. Remove it with `schedule off`. For an external drive that isn't always connected, running the menu by
-hand plus the verify reminder is usually more practical.
+On Windows, use `parbit.bat` with the same commands. The [command reference](docs/reference.md)
+covers all commands, options and exit codes.
 
-## Windows
+## What it does not do
 
-> **Beta:** the Windows version is new and less tested than the Linux one. Please
-> report problems in the [issues](https://github.com/anto294/Parbit/issues).
+Parbit protects against **damage**, not **loss**. The recovery data lives on the same
+drive as your files, so a dead or stolen drive takes both. Keep a separate backup of
+anything irreplaceable: Parbit makes sure that what you back up is still intact.
 
-Copy `parbit.bat`, `parbit.ps1` and the `bin\` folder (`par2.exe`, par2cmdline 2.0.0
-win-x64, GPL-2.0, license in `bin\COPYING-par2.txt`, source at
-https://github.com/Parchive/par2cmdline) next to the `parbit\` folder, beside
-`parbit.sh` if the drive is also used on Linux.
+## Documentation
 
-- Double-click `parbit.bat` for the same menu; from a terminal, `parbit.bat <command>`
-  takes the same commands and options as `parbit.sh` (`parbit.bat help`).
-- Needs only Windows PowerShell 5.1, built into Windows 10/11; nothing to install.
-- `schedule` creates a Task Scheduler task (`parbit-xxxxxxxx`, Sunday 03:00 for
-  weekly/monthly, runs late if the PC was off). Notifications are tray balloons.
-- Same files as on Linux: `.parbit\`, `.parbit.conf`, `.parbitignore`, log, state and
-  journal, so a run interrupted on one system is fixed by the next run on the other.
-  Ignore patterns use `/` between folders and are case-sensitive on both systems.
-- Repairs keep ACLs, attributes (read-only) and hard links. On exFAT/FAT drives,
-  where hard links don't exist, par2 works on a scratch copy.
-- A drive used by both systems with a different time zone setting: the time-zone
-  shift handling described above applies.
-
-## Tests
-
-`./tests.sh` runs end-to-end tests with real par2 in temporary folders (simulated bit
-rot, renames, time-zone shifts, wildcard names, guard, parallel verify, repair keeping
-inode and permissions…). `./tests.sh rename` runs only the tests matching a word. Your
-data is never touched.
-
-On Windows: `powershell -ExecutionPolicy Bypass -File tests.ps1` runs the same tests for
-`parbit.ps1`, plus a check of parity made on Linux (`tests/fixture-linux`). With
-`-Export` it also writes `tests/fixture-windows`, which `./tests.sh fixture` then checks
-on Linux: together they prove a drive works across both systems.
+- [User guide](docs/guide.md): install, first run, daily use, external drives, scheduling
+- [Command reference](docs/reference.md): commands, options, settings, ignore list, exit codes
+- [How it works](docs/how-it-works.md): on-disk layout, change detection, repairs, safety
+- [Windows](docs/windows.md): the Windows version (beta) and using a drive on both systems
+- [FAQ & troubleshooting](docs/faq.md)
+- [Development](docs/development.md): tests and releases
+- [Changelog](CHANGELOG.md)
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The bundled `bin/par2.exe` is par2cmdline, GPL-2.0
-([bin/README.txt](bin/README.txt)); its source is attached to every release.
+MIT, see [LICENSE](LICENSE). The bundled `bin/par2.exe` is
+[par2cmdline](https://github.com/Parchive/par2cmdline) under GPL-2.0
+([details](bin/README.txt)); its source code is attached to every release.
