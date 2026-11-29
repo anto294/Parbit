@@ -76,6 +76,7 @@ Run-Test 'update_basic' {
     Rnd 'parbit\a.bin' 50000; Rnd 'parbit\sub dir\b c.bin' 3000000
     [IO.File]::WriteAllBytes((Full 'parbit\empty'), @())
     $o = Pb update; Check 'update rc 0' ($RC -eq 0)
+    Check 'lock file removed' (-not (Test-Path '.parbit.lock'))
     Check 'a protected' (Test-Path '.parbit\a.bin\.parbit-meta')
     Check 'spaces protected' (Test-Path -LiteralPath '.parbit\sub dir\b c.bin\data.par2')
     Check 'empty not protected' (-not (Test-Path '.parbit\empty'))

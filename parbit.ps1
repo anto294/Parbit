@@ -1178,7 +1178,7 @@ function Main([string[]]$argv) {
         Say "No 'parbit' folder next to the script ($SCRIPT_DIR): nothing to do."; return 0
     }
 
-    try { $lockStream = New-Object IO.FileStream($LOCK, 'OpenOrCreate', 'ReadWrite', 'None', 1, 'DeleteOnClose') }
+    try { $lockStream = [IO.File]::Open($LOCK, 'OpenOrCreate', 'ReadWrite', 'None') }
     catch {
         if ($cmd -eq 'auto') { Log 'auto: skipped, another instance is running'; return 0 }
         Die 'another instance is already running.'
@@ -1201,6 +1201,7 @@ function Main([string[]]$argv) {
     } finally {
         Cleanup
         $lockStream.Dispose()
+        Remove-Item -LiteralPath $LOCK -Force -ErrorAction SilentlyContinue   # fails harmlessly if another run holds it
     }
 }
 
