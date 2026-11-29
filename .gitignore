@@ -1,0 +1,8 @@
+# data and runtime files of a local run (the repo never holds protected data)
+/parbit/
+/.parbit/
+/.parbit.*
+/.parbitignore
+/.parbit-quarantine/
+# release build output
+/dist/

@@ -1,11 +1,23 @@
-# parbit
+# Parbit
 
 Protects the files in a `parbit/` folder against bit rot and bad sectors using
 [par2](https://github.com/Parchive/par2cmdline). Parity is kept per file, so adding,
 editing or deleting a file only touches its own parity.
 
-Requires `par2` (`sudo pacman -S par2cmdline`). Optional: `notify-send` for desktop
-notifications, `systemctl --user` for scheduled checks.
+Runs on **Linux** (`parbit.sh`) and **Windows** (`parbit.bat`, beta, see
+[Windows](#windows)), with the same on-disk format: one drive can be protected and
+checked from both.
+
+## Download
+
+Get `Parbit-<version>.zip` from the [latest release](https://github.com/anto294/Parbit/releases/latest)
+and unpack it at the root of the drive (or anywhere): you get the scripts, the Windows
+`par2.exe` and an empty `parbit/` folder for the files to protect.
+
+- **Linux:** requires `par2` (Arch: `sudo pacman -S par2cmdline`, Debian/Ubuntu:
+  `sudo apt install par2`). Optional: `notify-send` for desktop notifications,
+  `systemctl --user` for scheduled checks.
+- **Windows 10/11:** nothing to install, `par2.exe` is included.
 
 ## Quick start
 
@@ -141,9 +153,42 @@ that runs `auto` at low CPU/IO priority and notifies you of problems. While the 
 not mounted the run is skipped quietly. Remove it with `schedule off`. For an external drive that isn't always connected, running the menu by
 hand plus the verify reminder is usually more practical.
 
+## Windows
+
+> **Beta:** the Windows version is new and less tested than the Linux one. Please
+> report problems in the [issues](https://github.com/anto294/Parbit/issues).
+
+Copy `parbit.bat`, `parbit.ps1` and the `bin\` folder (`par2.exe`, par2cmdline 2.0.0
+win-x64, GPL-2.0, license in `bin\COPYING-par2.txt`, source at
+https://github.com/Parchive/par2cmdline) next to the `parbit\` folder, beside
+`parbit.sh` if the drive is also used on Linux.
+
+- Double-click `parbit.bat` for the same menu; from a terminal, `parbit.bat <command>`
+  takes the same commands and options as `parbit.sh` (`parbit.bat help`).
+- Needs only Windows PowerShell 5.1, built into Windows 10/11; nothing to install.
+- `schedule` creates a Task Scheduler task (`parbit-xxxxxxxx`, Sunday 03:00 for
+  weekly/monthly, runs late if the PC was off). Notifications are tray balloons.
+- Same files as on Linux: `.parbit\`, `.parbit.conf`, `.parbitignore`, log, state and
+  journal, so a run interrupted on one system is fixed by the next run on the other.
+  Ignore patterns use `/` between folders and are case-sensitive on both systems.
+- Repairs keep ACLs, attributes (read-only) and hard links. On exFAT/FAT drives,
+  where hard links don't exist, par2 works on a scratch copy.
+- A drive used by both systems with a different time zone setting: the time-zone
+  shift handling described above applies.
+
 ## Tests
 
 `./tests.sh` runs end-to-end tests with real par2 in temporary folders (simulated bit
 rot, renames, time-zone shifts, wildcard names, guard, parallel verify, repair keeping
 inode and permissions…). `./tests.sh rename` runs only the tests matching a word. Your
 data is never touched.
+
+On Windows: `powershell -ExecutionPolicy Bypass -File tests.ps1` runs the same tests for
+`parbit.ps1`, plus a check of parity made on Linux (`tests/fixture-linux`). With
+`-Export` it also writes `tests/fixture-windows`, which `./tests.sh fixture` then checks
+on Linux: together they prove a drive works across both systems.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The bundled `bin/par2.exe` is par2cmdline, GPL-2.0
+([bin/README.txt](bin/README.txt)); its source is attached to every release.

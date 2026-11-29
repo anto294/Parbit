@@ -305,6 +305,23 @@ t_config_validation() {
     pb config jobs 8 >/dev/null; check "JOBS saved" grep -q '^JOBS=8' .parbit.conf
 }
 
+# parity made by parbit.ps1 on Windows (tests/fixture-windows, written by
+# "tests.ps1 -Export"): a file in a folder with spaces and a renamed file
+t_fixture_windows() {
+    local fx="$HERE/tests/fixture-windows"
+    [[ -d "$fx" ]] || { echo "(no tests/fixture-windows yet: run 'tests.ps1 -Export' on Windows)"; return 0; }
+    setup fixture_windows
+    rm -rf parbit; cp -r "$fx/parbit" "$fx/.parbit" .
+    cp parbit/new/renamed.bin ref1; cp "parbit/sub dir/a b.bin" ref2
+    local out; out="$(pb verify)"
+    check "Windows parity verifies (3 intact)" has "$out" "3 intact"
+    has "$out" "3 intact" || sed 's/^/      /' <<<"$out"
+    rot parbit/new/renamed.bin 300; rot "parbit/sub dir/a b.bin" 300
+    pb repair >/dev/null
+    check "renamed file repaired" cmp -s parbit/new/renamed.bin ref1
+    check "subfolder file repaired" cmp -s "parbit/sub dir/a b.bin" ref2
+}
+
 # ---------------------------------------------------------------- run
 
 FILTER="${1:-}"
