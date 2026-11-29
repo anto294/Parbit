@@ -85,7 +85,7 @@ load_config() {
 
 save_config() {
     {
-        echo "# parbit settings — edit with: parbit.sh config <key> <value>"
+        echo "# parbit settings — edit with: parbit.sh / parbit.bat config <key> <value>"
         echo "REDUNDANCY=$REDUNDANCY      # % recovery data per file (1-100)"
         echo "NOTIFY=$NOTIFY              # all | problems | off"
         echo "KEEP_DAMAGED=$KEEP_DAMAGED  # yes | no"
@@ -174,9 +174,10 @@ human() { numfmt --to=iec --suffix=B --format='%.1f' "${1:-0}" 2>/dev/null || ec
 dir_bytes() { [[ -d "$1" ]] && du -sb -- "$1" 2>/dev/null | cut -f1 || echo 0; }
 
 notify() { # kind(info|problem) title body
+    if [[ "$NOTIFY" == off || ( "$NOTIFY" == problems && "$1" == info ) ]]; then
+        log "NOTIFY (not shown): $2 — ${3//$'\n'/ | }"; return 0
+    fi
     log "NOTIFY: $2 — ${3//$'\n'/ | }"
-    [[ "$NOTIFY" == off ]] && return 0
-    [[ "$NOTIFY" == problems && "$1" == info ]] && return 0
     command -v notify-send >/dev/null || return 0
     [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" || -S "${XDG_RUNTIME_DIR:-/nonexistent}/bus" ]] || return 0
     local urg=normal; [[ "$1" == problem ]] && urg=critical

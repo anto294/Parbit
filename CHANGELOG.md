@@ -9,6 +9,8 @@
 - Windows: `log` coloured "error" inside "0 errors".
 - The time shown after a verify no longer includes the wait for the "Repair now?" answer.
 - "1 file" instead of "1 files"; ✓ instead of ✔, which Windows Terminal drew as an emoji.
+- The log marks notifications that were not shown (`NOTIFY (not shown)`), and
+  `.parbit.conf` names both `parbit.sh` and `parbit.bat`.
 
 ## 2.1 — 2026-11-29
 

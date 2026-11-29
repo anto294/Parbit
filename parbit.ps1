@@ -83,7 +83,7 @@ function Load-Config {
 }
 
 function Save-Config {
-    $t = "# parbit settings — edit with: parbit.sh config <key> <value>`n" +
+    $t = "# parbit settings — edit with: parbit.sh / parbit.bat config <key> <value>`n" +
          "REDUNDANCY=$($CFG.REDUNDANCY)      # % recovery data per file (1-100)`n" +
          "NOTIFY=$($CFG.NOTIFY)              # all | problems | off`n" +
          "KEEP_DAMAGED=$($CFG.KEEP_DAMAGED)  # yes | no`n" +
@@ -187,8 +187,9 @@ function Dir-Bytes([string]$p) {
 }
 
 function Notify([string]$kind, [string]$title, [string]$body) {
-    Log ("NOTIFY: $title — " + ($body -replace "`n", ' | '))
-    if ($CFG.NOTIFY -eq 'off' -or ($CFG.NOTIFY -eq 'problems' -and $kind -eq 'info')) { return }
+    $line = "$title — " + ($body -replace "`n", ' | ')
+    if ($CFG.NOTIFY -eq 'off' -or ($CFG.NOTIFY -eq 'problems' -and $kind -eq 'info')) { Log "NOTIFY (not shown): $line"; return }
+    Log "NOTIFY: $line"
     # the balloon lives in a hidden process of its own: showing it must not block
     # (a key pressed meanwhile would be eaten by the next "Press any key")
     try {
