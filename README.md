@@ -8,7 +8,7 @@ photo that won't open.
 [![Latest release](https://img.shields.io/github/v/release/anto294/Parbit)](https://github.com/anto294/Parbit/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Linux](https://img.shields.io/badge/Linux-stable-green)
-![Windows](https://img.shields.io/badge/Windows-beta-orange)
+![Windows](https://img.shields.io/badge/Windows-stable-green)
 
 ```
 parbit 2.1  /media/archive
@@ -62,7 +62,7 @@ protect there.
 ./parbit.sh verify     # check everything, offers to repair
 ```
 
-**Windows 10/11 (beta):** download `Parbit-<version>-windows.zip` from the release
+**Windows 10/11:** download `Parbit-<version>-windows.zip` from the release
 named *for Windows*. Nothing to install (`par2.exe` is included): double-click
 `parbit.bat`, or run `parbit.bat update` and `parbit.bat verify` in a terminal.
 
@@ -97,7 +97,7 @@ anything irreplaceable: Parbit makes sure that what you back up is still intact.
 - [User guide](docs/guide.md): install, first run, daily use, external drives, scheduling
 - [Command reference](docs/reference.md): commands, options, settings, ignore list, exit codes
 - [How it works](docs/how-it-works.md): on-disk layout, change detection, repairs, safety
-- [Windows](docs/windows.md): the Windows version (beta) and using a drive on both systems
+- [Windows](docs/windows.md): the Windows version and using a drive on both systems
 - [FAQ & troubleshooting](docs/faq.md)
 - [Development](docs/development.md): tests and releases
 - [Changelog](CHANGELOG.md)

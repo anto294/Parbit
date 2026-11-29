@@ -1,9 +1,8 @@
 # Windows
 
-> **Beta.** The Windows version is new and less tested than the Linux one. It is
-> released separately, as a pre-release. Please report anything odd in the
-> [issues](https://github.com/anto294/Parbit/issues), with the output and the
-> Windows version.
+> Released separately from the Linux version. Please report anything odd in the
+> [issues](https://github.com/anto294/Parbit/issues), with the output and the Windows
+> version.
 
 Parbit for Windows is the same program as `parbit.sh`, rewritten in PowerShell: same
 commands, options, menu, settings and on-disk format.

@@ -45,7 +45,7 @@ Linux and Windows are released separately from the same commit:
 | | Tag | Package |
 |---|---|---|
 | Linux | `v<version>` | `Parbit-<version>-linux.tar.gz` |
-| Windows | `v<version>-windows` (pre-release while in beta) | `Parbit-<version>-windows.zip` + par2cmdline source |
+| Windows | `v<version>-windows` | `Parbit-<version>-windows.zip` + par2cmdline source |
 
 1. Update `VERSION` in `parbit.sh` and `parbit.ps1`, and `CHANGELOG.md`.
 2. Commit. `./make-release.sh` refuses to build from uncommitted changes, checks that

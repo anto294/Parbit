@@ -19,7 +19,7 @@ or double-click it for the menu.
 1. Download the package for your system from the
    [releases page](https://github.com/anto294/Parbit/releases):
    - **Linux:** `Parbit-<version>-linux.tar.gz` (the [latest release](https://github.com/anto294/Parbit/releases/latest));
-   - **Windows:** `Parbit-<version>-windows.zip` (the release named *for Windows*, beta).
+   - **Windows:** `Parbit-<version>-windows.zip` (the release named *for Windows*).
 2. Unpack it where the protected files should live. Everything Parbit needs stays in
    that folder: the scripts, the files you protect (in `parbit/`), their recovery data
    (in the hidden `.parbit/`) and the settings.

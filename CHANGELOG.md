@@ -2,6 +2,10 @@
 
 ## 2.1.2 — 2026-11-29
 
+The Windows version is no longer a beta: it passed the full test suite, a manual run of
+the menu and cross-system checks (parity made on Linux repaired on Windows, and the
+other way round) on Windows 11.
+
 ### Fixed
 - Windows: desktop notifications no longer pause the run for 6 seconds (a key pressed
   meanwhile was taken as the answer to the next "Press any key").

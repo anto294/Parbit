@@ -62,7 +62,7 @@ EOF
 cat >dist/notes-windows.md <<EOF
 Protects your files against bit rot and bad sectors with per-file par2 parity.
 
-> ⚠️ **Beta.** The Windows version is new and less tested than the Linux one. Please report problems in the [issues](https://github.com/anto294/Parbit/issues).
+Tested on Windows 11 with Windows PowerShell 5.1. Please report problems in the [issues](https://github.com/anto294/Parbit/issues).
 
 **Install:** download \`Parbit-$v-windows.zip\`, unpack it, put your files in \`Parbit\\parbit\\\` and double-click \`parbit.bat\`. Nothing else to install: \`par2.exe\` is included. See the [Windows guide](https://github.com/anto294/Parbit/blob/v$v/docs/windows.md).
 
@@ -78,10 +78,10 @@ echo "dist/ ready for v$v:"; ls -l dist
 cat <<EOF
 
 Publish (after tests.ps1 passes on Windows):
-  git tag -a v$v -m "Parbit $v" && git tag -a v$v-windows -m "Parbit $v for Windows (beta)"
+  git tag -a v$v -m "Parbit $v" && git tag -a v$v-windows -m "Parbit $v for Windows"
   git push origin main v$v v$v-windows
   gh release create v$v --title "Parbit $v for Linux" --notes-file dist/notes-linux.md --latest \\
       dist/Parbit-$v-linux.tar.gz dist/SHA256SUMS
-  gh release create v$v-windows --title "Parbit $v for Windows (beta)" --notes-file dist/notes-windows.md \\
-      --prerelease dist/Parbit-$v-windows.zip dist/par2cmdline-2.0.0-source.tar.gz dist/SHA256SUMS
+  gh release create v$v-windows --title "Parbit $v for Windows" --notes-file dist/notes-windows.md \\
+      --latest=false dist/Parbit-$v-windows.zip dist/par2cmdline-2.0.0-source.tar.gz dist/SHA256SUMS
 EOF
