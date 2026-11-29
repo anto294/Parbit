@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 v="$(sed -n 's/^VERSION="\(.*\)"$/\1/p' parbit.sh)"
-pv="$(sed -n "s/^\$VERSION *= *'\(.*\)'$/\1/p" parbit.ps1)"
+pv="$(tr -d '\r' <parbit.ps1 | sed -n "s/^\$VERSION *= *'\(.*\)'\$/\1/p")"
 [[ "$v" == "$pv" ]] || { echo "version mismatch: parbit.sh $v, parbit.ps1 $pv"; exit 1; }
 [[ -z "$(git status --porcelain)" ]] || { echo "commit your changes first"; exit 1; }
 ./tests.sh >/dev/null || { echo "tests failed: run ./tests.sh"; exit 1; }
