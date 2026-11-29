@@ -14,7 +14,7 @@ Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch {}
 
-$VERSION    = '2.1'
+$VERSION    = '2.1.1'
 $SCRIPT_DIR = $PSScriptRoot
 $DATA       = Join-Path $SCRIPT_DIR 'parbit'
 $STORE      = Join-Path $SCRIPT_DIR '.parbit'
@@ -47,7 +47,7 @@ function SPath([string]$rel) { Join-Path $STORE ($rel -replace '/', '\') }
 
 # ---------------------------------------------------------------- settings
 
-$S = @{ REDUNDANCY = 20; NOTIFY = 'problems'; KEEP_DAMAGED = 'no'; AUTO_REPAIR = 'yes'
+$CFG = @{ REDUNDANCY = 20; NOTIFY = 'problems'; KEEP_DAMAGED = 'no'; AUTO_REPAIR = 'yes'
         DELETE_GUARD = 50; VERIFY_REMIND = 180; JOBS = 1 }
 $CONF_KEYS = @('REDUNDANCY', 'NOTIFY', 'KEEP_DAMAGED', 'AUTO_REPAIR', 'DELETE_GUARD', 'VERIFY_REMIND', 'JOBS')
 $LOG_MAX = 1048576
@@ -74,23 +74,23 @@ function Load-Config {
             $v = $line.Substring($i + 1); $h = $v.IndexOf('#'); if ($h -ge 0) { $v = $v.Substring(0, $h) }
             $v = $v -replace '\s', ''
             if ($k -eq '' -or $k.StartsWith('#')) { continue }
-            if ($CONF_KEYS -contains $k -and (Test-Setting $k $v)) { $S[$k] = $v }
+            if ($CONF_KEYS -contains $k -and (Test-Setting $k $v)) { $CFG[$k] = $v }
         }
     }
     $e = $env:PARBIT_REDUNDANCY
-    if ($e -and (Test-Setting 'REDUNDANCY' $e)) { $S.REDUNDANCY = $e }
-    foreach ($k in 'REDUNDANCY', 'DELETE_GUARD', 'VERIFY_REMIND', 'JOBS') { $S[$k] = [int]$S[$k] }
+    if ($e -and (Test-Setting 'REDUNDANCY' $e)) { $CFG.REDUNDANCY = $e }
+    foreach ($k in 'REDUNDANCY', 'DELETE_GUARD', 'VERIFY_REMIND', 'JOBS') { $CFG[$k] = [int]$CFG[$k] }
 }
 
 function Save-Config {
     $t = "# parbit settings — edit with: parbit.sh config <key> <value>`n" +
-         "REDUNDANCY=$($S.REDUNDANCY)      # % recovery data per file (1-100)`n" +
-         "NOTIFY=$($S.NOTIFY)              # all | problems | off`n" +
-         "KEEP_DAMAGED=$($S.KEEP_DAMAGED)  # yes | no`n" +
-         "AUTO_REPAIR=$($S.AUTO_REPAIR)    # yes | no (scheduled runs)`n" +
-         "DELETE_GUARD=$($S.DELETE_GUARD)  # % of vanished files that triggers the guard`n" +
-         "VERIFY_REMIND=$($S.VERIFY_REMIND)  # days between full verifies before a reminder (0 = off)`n" +
-         "JOBS=$($S.JOBS)                  # files verified in parallel (1-64)`n"
+         "REDUNDANCY=$($CFG.REDUNDANCY)      # % recovery data per file (1-100)`n" +
+         "NOTIFY=$($CFG.NOTIFY)              # all | problems | off`n" +
+         "KEEP_DAMAGED=$($CFG.KEEP_DAMAGED)  # yes | no`n" +
+         "AUTO_REPAIR=$($CFG.AUTO_REPAIR)    # yes | no (scheduled runs)`n" +
+         "DELETE_GUARD=$($CFG.DELETE_GUARD)  # % of vanished files that triggers the guard`n" +
+         "VERIFY_REMIND=$($CFG.VERIFY_REMIND)  # days between full verifies before a reminder (0 = off)`n" +
+         "JOBS=$($CFG.JOBS)                  # files verified in parallel (1-64)`n"
     [IO.File]::WriteAllText($CONF, $t, $UTF8)
 }
 
@@ -125,10 +125,10 @@ $IS_TTY = -not ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected)
 function Init-Colors {
     $e = [char]27
     if ($COLOR -and -not [Console]::IsOutputRedirected -and -not $env:NO_COLOR) {
-        $script:B = "$e[1m"; $script:D = "$e[2m"; $script:RED = "$e[31m"; $script:GRN = "$e[32m"
-        $script:YEL = "$e[33m"; $script:CYN = "$e[36m"; $script:N = "$e[0m"
+        $script:BOLD = "$e[1m"; $script:DIM = "$e[2m"; $script:RED = "$e[31m"; $script:GRN = "$e[32m"
+        $script:YEL = "$e[33m"; $script:CYN = "$e[36m"; $script:RST = "$e[0m"
     } else {
-        $script:B = ''; $script:D = ''; $script:RED = ''; $script:GRN = ''; $script:YEL = ''; $script:CYN = ''; $script:N = ''
+        $script:BOLD = ''; $script:DIM = ''; $script:RED = ''; $script:GRN = ''; $script:YEL = ''; $script:CYN = ''; $script:RST = ''
     }
 }
 
@@ -141,14 +141,14 @@ function Progress([int]$i, [int]$n, [string]$label) {
     $head = '[{0}] {1}/{2} ' -f (('#' * $fill).PadRight($w)), $i, $n
     $room = [math]::Max($cols - $head.Length - 1, 5)
     if ($label.Length -gt $room) { $label = [char]0x2026 + $label.Substring($label.Length - $room + 1) }
-    [Console]::Write("`r$([char]27)[K$D$head$label$N")
+    [Console]::Write("`r$([char]27)[K${DIM}$head$label${RST}")
     $script:PROGRESS_ON = $true
 }
 
 function Say([string]$m)  { Clear-Progress; if (-not $QUIET) { [Console]::WriteLine($m) } }
 function Warn([string]$m) { Clear-Progress; [Console]::WriteLine($m) }   # always shown
 function Log([string]$m)  { [IO.File]::AppendAllText($LOG, ('{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) + "`n", $UTF8) }
-function Die([string]$m)  { Clear-Progress; [Console]::Error.WriteLine("${RED}parbit:$N $m"); throw (New-Object ParbitExit 3) }
+function Die([string]$m)  { Clear-Progress; [Console]::Error.WriteLine("${RED}parbit:${RST} $m"); throw (New-Object ParbitExit 3) }
 
 Add-Type -TypeDefinition 'public class ParbitExit : System.Exception { public int Code; public ParbitExit(int c) { Code = c; } }'
 
@@ -167,7 +167,7 @@ function Ask([string]$q, [string]$def = 'n') {
 }
 
 function Wait-Key {
-    if ($IN_MENU) { [Console]::Write("`n${D}Press any key to continue…$N"); [void][Console]::ReadKey($true); [Console]::WriteLine() }
+    if ($IN_MENU) { [Console]::Write("`n${DIM}Press any key to continue…${RST}"); [void][Console]::ReadKey($true); [Console]::WriteLine() }
 }
 
 function Human([long]$n) {
@@ -185,7 +185,7 @@ function Dir-Bytes([string]$p) {
 
 function Notify([string]$kind, [string]$title, [string]$body) {
     Log ("NOTIFY: $title — " + ($body -replace "`n", ' | '))
-    if ($S.NOTIFY -eq 'off' -or ($S.NOTIFY -eq 'problems' -and $kind -eq 'info')) { return }
+    if ($CFG.NOTIFY -eq 'off' -or ($CFG.NOTIFY -eq 'problems' -and $kind -eq 'info')) { return }
     try {
         Add-Type -AssemblyName System.Windows.Forms, System.Drawing
         $ni = New-Object Windows.Forms.NotifyIcon
@@ -223,17 +223,17 @@ function Days-Since([string]$ts) {
 
 $VERIFY_DAYS = 0
 function Verify-Overdue {
-    if (-not $S.VERIFY_REMIND -or -not (Test-Path -LiteralPath $STORE)) { return $false }
+    if (-not $CFG.VERIFY_REMIND -or -not (Test-Path -LiteralPath $STORE)) { return $false }
     $ref = State-Get 'last_verify'; if (-not $ref) { $ref = State-Get 'first_update' }
     if (-not $ref) { return $false }
     $script:VERIFY_DAYS = Days-Since $ref
-    return ($script:VERIFY_DAYS -ge $S.VERIFY_REMIND)
+    return ($script:VERIFY_DAYS -ge $CFG.VERIFY_REMIND)
 }
 function Verify-Age {
     $lv = State-Get 'last_verify'
-    if (-not $lv) { if (Verify-Overdue) { return "${YEL}never — time for a verify$N" }; return 'never' }
+    if (-not $lv) { if (Verify-Overdue) { return "${YEL}never — time for a verify${RST}" }; return 'never' }
     $days = Days-Since $lv
-    if ($S.VERIFY_REMIND -and $days -ge $S.VERIFY_REMIND) { return "$YEL$lv ($days days ago) — time for a verify$N" }
+    if ($CFG.VERIFY_REMIND -and $days -ge $CFG.VERIFY_REMIND) { return "${YEL}$lv ($days days ago) — time for a verify${RST}" }
     return "$lv ($days days ago)"
 }
 
@@ -331,7 +331,7 @@ function Recover-Journal {
             [IO.File]::Move($src, $dst)
             $p = [IO.Path]::GetDirectoryName($src)
             while ($p -ne $DATA) { try { [IO.Directory]::Delete($p) } catch { break }; $p = [IO.Path]::GetDirectoryName($p) }
-            Warn "${YEL}Restored$N $rel (left under its old name by an interrupted run)."
+            Warn "${YEL}Restored${RST} $rel (left under its old name by an interrupted run)."
             Log "journal: restored $rel"
         }
     }
@@ -345,7 +345,7 @@ function Par2-Sizing([long]$s) {
     if ($bs -lt $small) { $bs = $small }
     $bs = [long][math]::Floor(($bs + 3) / 4) * 4; if ($bs -lt 4) { $bs = 4 }
     $blocks = [long][math]::Floor(($s + $bs - 1) / $bs)
-    $rc = [long][math]::Floor(($blocks * $S.REDUNDANCY + 99) / 100); if ($rc -lt 1) { $rc = 1 }
+    $rc = [long][math]::Floor(($blocks * $CFG.REDUNDANCY + 99) / 100); if ($rc -lt 1) { $rc = 1 }
     return @("-s$bs", "-c$rc", '-n1')
 }
 
@@ -379,8 +379,8 @@ function Meta-Restamp([string]$dir, [string]$st) {
 }
 
 # same size, mtime moved by a whole number of quarter hours, same sub-second part
-function Test-TzShift([string]$old, [string]$new) {
-    $o = $old.Split(' '); $n = $new.Split(' ')
+function Test-TzShift([string]$old, [string]$cur) {
+    $o = $old.Split(' '); $n = $cur.Split(' ')
     if ($o[0] -ne $n[0]) { return $false }
     $ot = $o[1].Split('.'); $nt = $n[1].Split('.')
     if ($ot[1] -ne $nt[1]) { return $false }
@@ -415,7 +415,7 @@ function Get-DataFiles {
     $stack.Push((New-Object IO.DirectoryInfo $DATA))
     while ($stack.Count) {
         $d = $stack.Pop()
-        try { $items = $d.GetFileSystemInfos() } catch { Warn "${YEL}cannot read$N $($d.FullName)"; continue }
+        try { $items = $d.GetFileSystemInfos() } catch { Warn "${YEL}cannot read${RST} $($d.FullName)"; continue }
         foreach ($i in $items) {
             if ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
             if ($i -is [IO.DirectoryInfo]) { $stack.Push($i) } else { $o.Add($i) }
@@ -443,7 +443,7 @@ function Scan {
         $m = Meta-Get (SPath $rel)
         if (-not $m) { $script:NEW.Add($rel); $newst[$rel] = $st }
         elseif ($st -ne $m.State) { $script:MOD.Add($rel) }
-        else { $script:UNCH++; if ($m.R -ne [string]$S.REDUNDANCY) { $script:STALE_R.Add($rel) } }
+        else { $script:UNCH++; if ($m.R -ne [string]$CFG.REDUNDANCY) { $script:STALE_R.Add($rel) } }
     }
     foreach ($rel in (List-Protected)) {
         if ($seen.ContainsKey($rel)) { continue }
@@ -472,15 +472,15 @@ function Scan {
 function Print-List([string]$c, [string]$sym, [int]$lim, $items) {
     $n = 0
     foreach ($r in $items) {
-        if ($lim -and $n -ge $lim) { Say "    ${D}… and $($items.Count - $n) more (use -v to list all)$N"; break }
-        Say "    $c$sym$N $r"; $n++
+        if ($lim -and $n -ge $lim) { Say "    ${DIM}… and $($items.Count - $n) more (use -v to list all)${RST}"; break }
+        Say "    $c$sym${RST} $r"; $n++
     }
 }
 
 function Print-BadNames([int]$lim) {
     if ($script:BADNAME.Count) {
-        Warn "${YEL}$($script:BADNAME.Count) file(s) not protected: the name contains a line break$N (rename to protect):"
-        Print-List $YEL '!' $lim $script:BADNAME
+        Warn "${YEL}$($script:BADNAME.Count) file(s) not protected: the name contains a line break${RST} (rename to protect):"
+        Print-List ${YEL} '!' $lim $script:BADNAME
     }
 }
 
@@ -490,18 +490,18 @@ function Print-Plan {
     $lim = 10; if ($VERBOSE) { $lim = 0 }
     Print-BadNames $lim
     if ((Pending-Count) -eq 0) {
-        Say "${GRN}Everything is up to date$N ($($script:UNCH) files protected)."
-        if ($script:STALE_R.Count) { Say "${YEL}$($script:STALE_R.Count) files use a different redundancy than $($S.REDUNDANCY)%$N — 'update --rebuild' to redo them." }
+        Say "${GRN}Everything is up to date${RST} ($($script:UNCH) files protected)."
+        if ($script:STALE_R.Count) { Say "${YEL}$($script:STALE_R.Count) files use a different redundancy than $($CFG.REDUNDANCY)%${RST} — 'update --rebuild' to redo them." }
         return
     }
-    if ($script:NEW.Count)  { Say "$B$($script:NEW.Count) new$N file(s) to protect:"; Print-List $GRN '+' $lim $script:NEW }
-    if ($script:MOD.Count)  { Say "$B$($script:MOD.Count) modified$N file(s) to refresh:"; Print-List $YEL '~' $lim $script:MOD }
-    if ($script:DEL.Count)  { Say "$B$($script:DEL.Count) deleted$N file(s), parity to remove:"; Print-List $RED '-' $lim $script:DEL }
-    if ($script:DROP.Count) { Say "$B$($script:DROP.Count) no longer protected$N (now ignored, empty or a link), parity to remove:"; Print-List $RED '-' $lim $script:DROP }
+    if ($script:NEW.Count)  { Say "${BOLD}$($script:NEW.Count) new${RST} file(s) to protect:"; Print-List ${GRN} '+' $lim $script:NEW }
+    if ($script:MOD.Count)  { Say "${BOLD}$($script:MOD.Count) modified${RST} file(s) to refresh:"; Print-List ${YEL} '~' $lim $script:MOD }
+    if ($script:DEL.Count)  { Say "${BOLD}$($script:DEL.Count) deleted${RST} file(s), parity to remove:"; Print-List ${RED} '-' $lim $script:DEL }
+    if ($script:DROP.Count) { Say "${BOLD}$($script:DROP.Count) no longer protected${RST} (now ignored, empty or a link), parity to remove:"; Print-List ${RED} '-' $lim $script:DROP }
     if ($script:MOV_TO.Count) {
         $mv = @(); for ($j = 0; $j -lt $script:MOV_TO.Count; $j++) { $mv += "$($script:MOV_FROM[$j])  →  $($script:MOV_TO[$j])" }
-        Say "$B$($script:MOV_TO.Count) moved/renamed$N file(s), parity follows them (nothing to recompute):"
-        Print-List $CYN '→' $lim $mv
+        Say "${BOLD}$($script:MOV_TO.Count) moved/renamed${RST} file(s), parity follows them (nothing to recompute):"
+        Print-List ${CYN} '→' $lim $mv
     }
 }
 
@@ -512,8 +512,8 @@ function Cmd-Update([bool]$rebuild = $false) {
     Scan
 
     if ($DRY_RUN) {
-        Say "${CYN}Dry run — nothing will be changed.$N"; Print-Plan
-        if ($rebuild -and $script:STALE_R.Count) { Say "$($script:STALE_R.Count) file(s) would be rebuilt at $($S.REDUNDANCY)%." }
+        Say "${CYN}Dry run — nothing will be changed.${RST}"; Print-Plan
+        if ($rebuild -and $script:STALE_R.Count) { Say "$($script:STALE_R.Count) file(s) would be rebuilt at $($CFG.REDUNDANCY)%." }
         return 0
     }
     if ($script:BADNAME.Count -and -not $IN_MENU) { Print-BadNames 10 }
@@ -537,12 +537,12 @@ function Cmd-Update([bool]$rebuild = $false) {
         [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dst))
         [IO.Directory]::Move((SPath $from), $dst)
         Meta-Write $dst $m.State $m.R $m.Alias $name
-        Say "${CYN}→$N moved: $from → $to"; Log "moved: $from -> $to"
+        Say "${CYN}→${RST} moved: $from → $to"; Log "moved: $from -> $to"
         $moved++
     }
 
     # 0) same size but new timestamp: check the content before rebuilding
-    $mod = New-List; $suspect = New-List; $restamped = 0
+    $edited = New-List; $suspect = New-List; $restamped = 0
     foreach ($rel in $script:MOD) {
         $st = File-State (DPath $rel); if (-not $st) { continue }
         $old = (Meta-Get (SPath $rel)).State
@@ -551,19 +551,19 @@ function Cmd-Update([bool]$rebuild = $false) {
             $rc = Par2-Check $rel
             if ($rc -eq 0) {
                 Meta-Restamp (SPath $rel) $st
-                Say "$D= timestamp changed, content intact: $rel$N"; Log "restamped: $rel"
+                Say "${DIM}= timestamp changed, content intact: $rel${RST}"; Log "restamped: $rel"
                 $restamped++; continue
             }
             if (($rc -eq 1 -or $rc -eq 2) -and (Test-TzShift $old $st)) {
-                Warn "${RED}✘ DAMAGED$N (timestamp shifted by a time zone, parity kept): $rel"
+                Warn "${RED}✘ DAMAGED${RST} (timestamp shifted by a time zone, parity kept): $rel"
                 Log "damaged after time-zone shift, parity kept: $rel"
                 $suspect.Add($rel); continue
             }
         }
-        $mod.Add($rel)
+        $edited.Add($rel)
     }
     $todo = New-List
-    foreach ($r in $script:NEW) { $todo.Add($r) }; foreach ($r in $mod) { $todo.Add($r) }
+    foreach ($r in $script:NEW) { $todo.Add($r) }; foreach ($r in $edited) { $todo.Add($r) }
 
     # --rebuild: new parity must come from intact content
     if ($rebuild) {
@@ -572,7 +572,7 @@ function Cmd-Update([bool]$rebuild = $false) {
             $n++; Progress $n $script:STALE_R.Count "checking $rel"
             $rc = Par2-Check $rel
             if ($rc -eq 0) { $todo.Add($rel); continue }
-            Warn "${RED}✘ DAMAGED$N (not rebuilt, old parity kept): $rel"
+            Warn "${RED}✘ DAMAGED${RST} (not rebuilt, old parity kept): $rel"
             Log "damaged, not rebuilt, parity kept: $rel"
             $suspect.Add($rel)
         }
@@ -582,7 +582,7 @@ function Cmd-Update([bool]$rebuild = $false) {
     # 1a) parity of files that are still there but no longer protected
     foreach ($rel in $script:DROP) {
         Remove-Tree (SPath $rel)
-        Say "$RED-$N removed parity (no longer protected): $rel"; Log "removed parity (no longer protected): $rel"
+        Say "${RED}-${RST} removed parity (no longer protected): $rel"; Log "removed parity (no longer protected): $rel"
         $removed++
     }
 
@@ -590,8 +590,8 @@ function Cmd-Update([bool]$rebuild = $false) {
     if ($script:DEL.Count) {
         $total = $script:UNCH + $script:MOD.Count + $script:DEL.Count + $script:DROP.Count + $moved
         $pct = [int][math]::Floor($script:DEL.Count * 100 / $total)
-        if ($total -ge 5 -and $pct -ge $S.DELETE_GUARD) {
-            Warn "$RED${B}Warning:$N $($script:DEL.Count) of $total protected files ($pct%) are missing from parbit\."
+        if ($total -ge 5 -and $pct -ge $CFG.DELETE_GUARD) {
+            Warn "${RED}${BOLD}Warning:${RST} $($script:DEL.Count) of $total protected files ($pct%) are missing from parbit\."
             Warn 'Is the folder/drive connected correctly?'
             if (-not (Ask 'Remove their parity anyway?' 'n')) {
                 $skipDel = $true
@@ -602,7 +602,7 @@ function Cmd-Update([bool]$rebuild = $false) {
         if (-not $skipDel) {
             foreach ($rel in $script:DEL) {
                 Remove-Tree (SPath $rel)
-                Say "$RED-$N removed parity: $rel"; Log "removed parity: $rel"
+                Say "${RED}-${RST} removed parity: $rel"; Log "removed parity: $rel"
                 $removed++
             }
         }
@@ -629,13 +629,13 @@ function Cmd-Update([bool]$rebuild = $false) {
         $opts = Par2-Sizing ([long]$st.Split(' ')[0])
         $rc = Par2-In $TMP (@('create', '-q', '-q') + $opts + @('-B', $DATA, $PAR, $f))
         if ($rc -eq 0) {
-            Meta-Write $TMP $st ([string]$S.REDUNDANCY) $false
+            Meta-Write $TMP $st ([string]$CFG.REDUNDANCY) $false
             Remove-Tree $d; [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($d))
             [IO.Directory]::Move($TMP, $d)
-            if ($had) { Say "$YEL~$N refreshed: $rel"; Log "refreshed: $rel"; $refreshed++ }
-            else      { Say "$GRN+$N protected: $rel"; Log "protected: $rel"; $added++ }
+            if ($had) { Say "${YEL}~${RST} refreshed: $rel"; Log "refreshed: $rel"; $refreshed++ }
+            else      { Say "${GRN}+${RST} protected: $rel"; Log "protected: $rel"; $added++ }
         } else {
-            Warn "$RED! ERROR$N on ${rel}:"; Warn (($script:P2_OUT -split "`n" | ForEach-Object { "    $_" }) -join "`n")
+            Warn "${RED}! ERROR${RST} on ${rel}:"; Warn (($script:P2_OUT -split "`n" | ForEach-Object { "    $_" }) -join "`n")
             Log "ERROR creating parity: $rel"
             $errors++
         }
@@ -647,15 +647,15 @@ function Cmd-Update([bool]$rebuild = $false) {
     if ($moved) { $summary += ", $moved moved" }
     if ($restamped) { $summary += ", $restamped re-dated" }
     if ($suspect.Count) { $summary += ", $($suspect.Count) damaged" }
-    Say "${B}Update:$N $summary ($([int]((Get-Date) - $t0).TotalSeconds)s)."
+    Say "${BOLD}Update:${RST} $summary ($([int]((Get-Date) - $t0).TotalSeconds)s)."
     if ($suspect.Count) {
-        Warn "${YEL}Run 'repair' to fix the damaged file(s) listed above.$N"
+        Warn "${YEL}Run 'repair' to fix the damaged file(s) listed above.${RST}"
         Notify 'problem' "parbit: $($suspect.Count) damaged file(s)" ("Found during update, repairable with 'parbit.bat repair':`n" + (Short-List $suspect))
     }
     State-Set 'last_update' (Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
     State-Set 'last_update_result' $summary
     if (-not (State-Get 'first_update')) { State-Set 'first_update' (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') }
-    if (Verify-Overdue) { Say "${YEL}Reminder:$N no full verify for $($script:VERIFY_DAYS) days. Run 'verify' (or 'repair')." }
+    if (Verify-Overdue) { Say "${YEL}Reminder:${RST} no full verify for $($script:VERIFY_DAYS) days. Run 'verify' (or 'repair')." }
     if ($errors) { Notify 'problem' 'parbit: update errors' "$errors file(s) could not be protected, see $LOG"; return 2 }
     if ($suspect.Count) { return 1 }
     if ($added + $refreshed + $removed + $moved) { Notify 'info' 'parbit: update done' $summary }
@@ -677,6 +677,7 @@ function Repair-One([string]$rel) {
     if ($m.Alias) { $name = if ($m.Name) { $m.Name } else { 'file' } } else { $name = if ($m.Name) { $m.Name } else { $rel } }
     $linked = Make-Alias $f $name
     $fixed = Join-Path $ALIAS_DIR ($name -replace '/', '\')
+    $ro = $fi.IsReadOnly; if ($ro) { $fi.IsReadOnly = $false }   # also needed to set the time
     try {
         $rc = Par2-In $d @('repair', '-q', '-q', '-B', $ALIAS_DIR, $PAR)
         $script:REPAIR_OUT = $script:P2_OUT
@@ -685,8 +686,7 @@ function Repair-One([string]$rel) {
         $replaced = @(Get-ChildItem -LiteralPath ([IO.Path]::GetDirectoryName($fixed)) -Force |
                       Where-Object { $_.Name -match ('^' + [regex]::Escape([IO.Path]::GetFileName($fixed)) + '\.\d+$') }).Count -gt 0
         if ($replaced -or -not $linked) {
-            if ($S.KEEP_DAMAGED -eq 'yes') { [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($q)); [IO.File]::Copy($f, "$q.damaged", $true) }
-            $ro = $fi.IsReadOnly; if ($ro) { $fi.IsReadOnly = $false }
+            if ($CFG.KEEP_DAMAGED -eq 'yes') { [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($q)); [IO.File]::Copy($f, "$q.damaged", $true) }
             try {
                 $in = [IO.File]::OpenRead($fixed)
                 try {
@@ -698,10 +698,13 @@ function Repair-One([string]$rel) {
                 [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($q)); [IO.File]::Copy($fixed, "$q.repaired", $true)
                 $script:REPAIR_OUT = "could not write the repaired file over $f ($($_.Exception.Message)); repaired copy saved as $q.repaired"
                 Log "repair failed (write): $rel"; return $false
-            } finally { if ($ro) { $fi.IsReadOnly = $true } }
+            }
         }
-    } finally { Remove-Tree $ALIAS_DIR }
-    [IO.File]::SetLastWriteTimeUtc($f, $mtime)   # keep the mtime, so the next update has nothing to redo
+        [IO.File]::SetLastWriteTimeUtc($f, $mtime)   # keep the mtime, so the next update has nothing to redo
+    } finally {
+        Remove-Tree $ALIAS_DIR
+        if ($ro) { $fi.Refresh(); $fi.IsReadOnly = $true }
+    }
     Meta-Restamp $d (File-State $f)
     Log "repaired: $rel"
     return $true
@@ -711,7 +714,7 @@ function Repair-One([string]$rel) {
 $PRE_RC = @{}
 function Precheck($rels) {
     $script:PRE_RC = @{}
-    if ($S.JOBS -le 1) { return }
+    if ($CFG.JOBS -le 1) { return }
     $list = New-Object Collections.Generic.Queue[string]
     foreach ($rel in $rels) {
         if (-not (Test-Path -LiteralPath (DPath $rel))) { continue }
@@ -721,7 +724,7 @@ function Precheck($rels) {
     $total = $list.Count; if ($total -le 1) { return }
     $running = @{}; $done = 0
     while ($list.Count -or $running.Count) {
-        while ($list.Count -and $running.Count -lt $S.JOBS) {
+        while ($list.Count -and $running.Count -lt $CFG.JOBS) {
             $rel = $list.Dequeue()
             $running[$rel] = New-Par2 (SPath $rel) @('verify', '-q', '-q', '-B', $DATA, $PAR)
         }
@@ -766,10 +769,10 @@ function Cmd-Verify([bool]$doRepair, $paths) {
     foreach ($rel in $targets) {
         $i++; Progress $i $targets.Count $rel
         $d = SPath $rel; $f = DPath $rel
-        if (-not (Test-Path -LiteralPath $f)) { Say "$D? deleted or moved (run update): $rel$N"; $missing++; continue }
+        if (-not (Test-Path -LiteralPath $f)) { Say "${DIM}? deleted or moved (run update): $rel${RST}"; $missing++; continue }
         $st = File-State $f; $old = (Meta-Get $d).State
         $size = [long]$st.Split(' ')[0]
-        if ($st.Split(' ')[0] -ne $old.Split(' ')[0]) { Say "$D~ modified since protected (run update): $rel$N"; $stale++; continue }
+        if ($st.Split(' ')[0] -ne $old.Split(' ')[0]) { Say "${DIM}~ modified since protected (run update): $rel${RST}"; $stale++; continue }
         $bytes += $size
         if ($script:PRE_RC.ContainsKey($rel) -and $script:PRE_RC[$rel] -le 2) { $rc = $script:PRE_RC[$rel]; $out = '' }
         else { $rc = Par2-Check $rel; $out = $script:CHECK_OUT }
@@ -777,9 +780,9 @@ function Cmd-Verify([bool]$doRepair, $paths) {
         if ($st -ne $old) {
             if ($rc -eq 0) {
                 Meta-Restamp $d $st; Log "restamped: $rel"
-                Say "$D= timestamp changed, content intact: $rel$N"; $ok++; continue
+                Say "${DIM}= timestamp changed, content intact: $rel${RST}"; $ok++; continue
             } elseif (-not (Test-TzShift $old $st)) {
-                Say "$D~ modified since protected (run update): $rel$N"; $stale++; $bytes -= $size; continue
+                Say "${DIM}~ modified since protected (run update): $rel${RST}"; $stale++; $bytes -= $size; continue
             }
         }
 
@@ -787,14 +790,14 @@ function Cmd-Verify([bool]$doRepair, $paths) {
             0 { $ok++ }
             1 {
                 if ($doRepair) {
-                    if (Repair-One $rel) { Say "${GRN}✔ REPAIRED:$N $rel"; $repaired.Add($rel) }
-                    else { Warn "${RED}✘ repair FAILED:$N $rel"; Warn "    $($script:REPAIR_OUT)"; $lost.Add($rel) }
+                    if (Repair-One $rel) { Say "${GRN}✔ REPAIRED:${RST} $rel"; $repaired.Add($rel) }
+                    else { Warn "${RED}✘ repair FAILED:${RST} $rel"; Warn "    $($script:REPAIR_OUT)"; $lost.Add($rel) }
                 } else {
-                    Say "${YEL}✘ DAMAGED (repairable):$N $rel"; Log "damaged (repairable): $rel"; $damaged.Add($rel)
+                    Say "${YEL}✘ DAMAGED (repairable):${RST} $rel"; Log "damaged (repairable): $rel"; $damaged.Add($rel)
                 }
             }
-            2 { Warn "${RED}✘ DAMAGED (NOT repairable, too much damage):$N $rel"; Log "damaged, NOT repairable: $rel"; $lost.Add($rel) }
-            default { Warn "$RED! par2 error ($rc)$N on ${rel}:"; Warn "    $out"; Log "par2 error ($rc): $rel"; $lost.Add($rel) }
+            2 { Warn "${RED}✘ DAMAGED (NOT repairable, too much damage):${RST} $rel"; Log "damaged, NOT repairable: $rel"; $lost.Add($rel) }
+            default { Warn "${RED}! par2 error ($rc)${RST} on ${rel}:"; Warn "    $out"; Log "par2 error ($rc): $rel"; $lost.Add($rel) }
         }
     }
     Clear-Progress
@@ -803,19 +806,19 @@ function Cmd-Verify([bool]$doRepair, $paths) {
     if (-not $doRepair -and $damaged.Count -and $IS_TTY -and -not $ASSUME_YES -and
         (Ask "$($damaged.Count) damaged file(s) can be repaired. Repair now?" 'y')) {
         foreach ($rel in $damaged) {
-            if (Repair-One $rel) { Say "${GRN}✔ REPAIRED:$N $rel"; $repaired.Add($rel) }
-            else { Warn "${RED}✘ repair FAILED:$N $rel"; Warn "    $($script:REPAIR_OUT)"; $lost.Add($rel) }
+            if (Repair-One $rel) { Say "${GRN}✔ REPAIRED:${RST} $rel"; $repaired.Add($rel) }
+            else { Warn "${RED}✘ repair FAILED:${RST} $rel"; Warn "    $($script:REPAIR_OUT)"; $lost.Add($rel) }
         }
         $damaged = New-List
     }
 
     $summary = "$ok intact, $($repaired.Count) repaired, $($damaged.Count) damaged, $($lost.Count) unrecoverable"
     Say ''
-    Say ("${B}Checked$N $($targets.Count) files ($(Human $bytes)) in $([int]((Get-Date) - $t0).TotalSeconds)s: " +
-         "$GRN$ok intact$N, $GRN$($repaired.Count) repaired$N, $YEL$($damaged.Count) damaged$N, $RED$($lost.Count) unrecoverable$N")
+    Say ("${BOLD}Checked${RST} $($targets.Count) files ($(Human $bytes)) in $([int]((Get-Date) - $t0).TotalSeconds)s: " +
+         "${GRN}$ok intact${RST}, ${GRN}$($repaired.Count) repaired${RST}, ${YEL}$($damaged.Count) damaged${RST}, ${RED}$($lost.Count) unrecoverable${RST}")
     if (-not $script:FILTERS.Count) {
         Scan
-        if ($stale + $missing + $script:NEW.Count) { Say "${D}Out of date: $stale modified, $missing deleted/moved, $($script:NEW.Count) unprotected → run 'update'$N" }
+        if ($stale + $missing + $script:NEW.Count) { Say "${DIM}Out of date: $stale modified, $missing deleted/moved, $($script:NEW.Count) unprotected → run 'update'${RST}" }
         State-Set 'last_verify' (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); State-Set 'last_verify_result' $summary
     }
     Log "verify: $summary"
@@ -832,6 +835,8 @@ function Cmd-Verify([bool]$doRepair, $paths) {
 
 # ---------------------------------------------------------------- status
 
+function Fmt-Time($t) { if ($t) { return ([datetime]$t).ToString('yyyy-MM-dd HH:mm') }; return '—' }
+
 function Task-State {
     $t = Get-ScheduledTask -TaskName $TASK -ErrorAction SilentlyContinue
     if (-not $t) { return 'off' }
@@ -844,20 +849,20 @@ function Cmd-Status {
     Scan
     $prot = $script:UNCH + $script:MOD.Count + $script:MOV_TO.Count
     $pbytes = Dir-Bytes $STORE; $qbytes = Dir-Bytes $QUAR
-    Say "${B}parbit $VERSION$N  $D$SCRIPT_DIR$N"
+    Say "${BOLD}parbit $VERSION${RST}  ${DIM}$SCRIPT_DIR${RST}"
     Say ''
     Say "  Protected files   $prot  ($(Human $script:DATA_BYTES) of data)"
     if ($script:DATA_BYTES -gt 0) { Say "  Parity size       $(Human $pbytes)  ($([int][math]::Floor($pbytes * 100 / $script:DATA_BYTES))% of data)" }
     else { Say "  Parity size       $(Human $pbytes)" }
     Say "  Pending           $($script:NEW.Count) new, $($script:MOD.Count) modified, $($script:DEL.Count) deleted, $($script:MOV_TO.Count) moved, $($script:DROP.Count) to drop"
-    $bad = ''; if ($script:BADNAME.Count) { $bad = ", $YEL$($script:BADNAME.Count) with a line break in the name$N" }
+    $bad = ''; if ($script:BADNAME.Count) { $bad = ", ${YEL}$($script:BADNAME.Count) with a line break in the name${RST}" }
     Say "  Not protected     $($script:IGNORED) ignored, $($script:EMPTY) empty$bad"
-    if ($script:STALE_R.Count) { Say "  ${YEL}Other redundancy  $($script:STALE_R.Count) files (not $($S.REDUNDANCY)%) → update --rebuild$N" }
+    if ($script:STALE_R.Count) { Say "  ${YEL}Other redundancy  $($script:STALE_R.Count) files (not $($CFG.REDUNDANCY)%) → update --rebuild${RST}" }
     $lu = State-Get 'last_update'; if (-not $lu) { $lu = 'never' }
-    Say "  Last update       $lu  $D$(State-Get 'last_update_result')$N"
-    Say "  Last verify       $(Verify-Age)  $D$(State-Get 'last_verify_result')$N"
+    Say "  Last update       $lu  ${DIM}$(State-Get 'last_update_result')${RST}"
+    Say "  Last verify       $(Verify-Age)  ${DIM}$(State-Get 'last_verify_result')${RST}"
     Say "  Schedule          $(Task-State)"
-    Say "  Settings          redundancy $($S.REDUNDANCY)%, notify $($S.NOTIFY), keep damaged $($S.KEEP_DAMAGED), auto-repair $($S.AUTO_REPAIR), guard $($S.DELETE_GUARD)%, remind $($S.VERIFY_REMIND)d, jobs $($S.JOBS)"
+    Say "  Settings          redundancy $($CFG.REDUNDANCY)%, notify $($CFG.NOTIFY), keep damaged $($CFG.KEEP_DAMAGED), auto-repair $($CFG.AUTO_REPAIR), guard $($CFG.DELETE_GUARD)%, remind $($CFG.VERIFY_REMIND)d, jobs $($CFG.JOBS)"
     if ($qbytes) { Say "  Quarantine        $(Human $qbytes) in .parbit-quarantine\" }
     if ($VERBOSE) { Say ''; Print-Plan }
     return 0
@@ -882,7 +887,7 @@ function Cmd-Reset {
 
 function Cmd-Auto {
     $rc1 = Cmd-Update
-    $rc2 = Cmd-Verify ($S.AUTO_REPAIR -eq 'yes') @()
+    $rc2 = Cmd-Verify ($CFG.AUTO_REPAIR -eq 'yes') @()
     return [math]::Max($rc1, $rc2)
 }
 
@@ -891,8 +896,8 @@ function Cmd-Auto {
 function Cmd-Schedule([string]$freq) {
     if (-not (Get-Command Register-ScheduledTask -ErrorAction SilentlyContinue)) { Die 'Task Scheduler cmdlets not available on this system.' }
     if (-not $freq) {
-        Say "Scheduled check: $B$(Task-State)$N"
-        $what = 'verify'; if ($S.AUTO_REPAIR -eq 'yes') { $what = 'repair' }
+        Say "Scheduled check: ${BOLD}$(Task-State)${RST}"
+        $what = 'verify'; if ($CFG.AUTO_REPAIR -eq 'yes') { $what = 'repair' }
         Say "A scheduled run does 'update' then $what, and notifies you."
         if (-not $IS_TTY) { return 0 }
         Say '  1) daily   2) weekly   3) monthly   4) off   other) keep'
@@ -904,7 +909,15 @@ function Cmd-Schedule([string]$freq) {
             $t = Get-ScheduledTask -TaskName $TASK -ErrorAction SilentlyContinue
             if (-not $t) { Say 'No scheduled task.'; return 0 }
             $info = Get-ScheduledTaskInfo -TaskName $TASK
-            Say "$TASK  $(Task-State)  last run: $($info.LastRunTime)  result: $($info.LastTaskResult)  next: $($info.NextRunTime)"
+            $last = 'never'
+            if ($info.LastTaskResult -ne 267011 -and $info.LastRunTime -and $info.LastRunTime.Year -gt 2000) {
+                $res = switch ($info.LastTaskResult) { 0 { 'ok' } 1 { 'damaged, repairable' } 2 { 'unrecoverable or errors' }
+                                                       267009 { 'running' } default { 'code {0} (0x{0:X})' -f $info.LastTaskResult } }
+                $last = "$(Fmt-Time $info.LastRunTime) ($res)"
+            }
+            Say "$TASK  $(Task-State)"
+            Say "  last run  $last"
+            Say "  next run  $(Fmt-Time $info.NextRunTime) (up to 15 min later)"
             return 0
         }
         'off' {
@@ -931,19 +944,19 @@ function Cmd-Schedule([string]$freq) {
         Register-ScheduledTask -TaskName $TASK -Description $desc -Trigger $trig -Action $act -Settings $set -Force | Out-Null
     } catch { Die "could not create the scheduled task: $($_.Exception.Message)" }
     Log "schedule: $freq"
-    Say "${GRN}Scheduled $freq$N ($TASK). Next run: $((Get-ScheduledTaskInfo -TaskName $TASK).NextRunTime)"
+    Say "${GRN}Scheduled $freq${RST} ($TASK). Next run: $(Fmt-Time (Get-ScheduledTaskInfo -TaskName $TASK).NextRunTime) (up to 15 min later)"
     return 0
 }
 
 # ---------------------------------------------------------------- config / ignore / log
 
 function Cmd-Config([string]$k, [string]$v) {
-    if (-not $k) { foreach ($k in $CONF_KEYS) { Say ('{0,-13} {1}' -f $k, $S[$k]) }; return 0 }
+    if (-not $k) { foreach ($k in $CONF_KEYS) { Say ('{0,-13} {1}' -f $k, $CFG[$k]) }; return 0 }
     $key = ($k.ToUpper() -replace '-', '_')
     if ($CONF_KEYS -notcontains $key) { Die "unknown setting '$k' ($($CONF_KEYS -join ' '))" }
-    if (-not $v) { Say ([string]$S[$key]); return 0 }
+    if (-not $v) { Say ([string]$CFG[$key]); return 0 }
     if (-not (Test-Setting $key $v)) { Die "invalid value '$v' for $key" }
-    $S[$key] = $v; if ($key -in 'REDUNDANCY', 'DELETE_GUARD', 'VERIFY_REMIND', 'JOBS') { $S[$key] = [int]$v }
+    $CFG[$key] = $v; if ($key -in 'REDUNDANCY', 'DELETE_GUARD', 'VERIFY_REMIND', 'JOBS') { $CFG[$key] = [int]$v }
     Save-Config
     Log "config: $key=$v"; Say "$key = $v"
     if ($key -eq 'REDUNDANCY') {
@@ -980,9 +993,9 @@ function Cmd-Log([string]$lines = '40') {
     if ($lines -notmatch '^\d+$') { Die 'log: lines must be a number' }
     $all = @(); foreach ($p in "$LOG.1", $LOG) { if (Test-Path -LiteralPath $p) { $all += [IO.File]::ReadAllLines($p, $UTF8) } }
     foreach ($l in ($all | Select-Object -Last ([int]$lines))) {
-        $l = $l -replace '(ERROR|FAILED|NOT repairable|UNRECOVERABLE|damaged)', "$RED`$1$N"
-        $l = $l -replace '(repaired|protected)', "$GRN`$1$N"
-        $l = $l -replace '^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)', "$D`$1$N"
+        $l = $l -replace '(ERROR|FAILED|NOT repairable|UNRECOVERABLE|damaged)', "${RED}`$1${RST}"
+        $l = $l -replace '(repaired|protected)', "${GRN}`$1${RST}"
+        $l = $l -replace '^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)', "${DIM}`$1${RST}"
         Say $l
     }
     return 0
@@ -994,11 +1007,11 @@ function Menu-Header {
     Scan
     $prot = $script:UNCH + $script:MOD.Count + $script:MOV_TO.Count
     Clear-Host
-    Say "$B${CYN}parbit$N $VERSION  $D$SCRIPT_DIR$N"
-    Say "  $B$prot$N files protected ($(Human $script:DATA_BYTES)), redundancy $($S.REDUNDANCY)%"
-    if (Pending-Count) { Say "  ${YEL}Pending: $($script:NEW.Count) new, $($script:MOD.Count) modified, $($script:DEL.Count) deleted, $($script:MOV_TO.Count) moved$N" }
-    else { Say "  ${GRN}Parity up to date$N" }
-    Say "  Last verify: $(Verify-Age) $D$(State-Get 'last_verify_result')$N"
+    Say "${BOLD}${CYN}parbit${RST} $VERSION  ${DIM}$SCRIPT_DIR${RST}"
+    Say "  ${BOLD}$prot${RST} files protected ($(Human $script:DATA_BYTES)), redundancy $($CFG.REDUNDANCY)%"
+    if (Pending-Count) { Say "  ${YEL}Pending: $($script:NEW.Count) new, $($script:MOD.Count) modified, $($script:DEL.Count) deleted, $($script:MOV_TO.Count) moved${RST}" }
+    else { Say "  ${GRN}Parity up to date${RST}" }
+    Say "  Last verify: $(Verify-Age) ${DIM}$(State-Get 'last_verify_result')${RST}"
     Say "  Schedule: $(Task-State)"
     Say ''
 }
@@ -1014,17 +1027,17 @@ function Menu {
     }
     while ($true) {
         Menu-Header
-        Say "  ${B}1$N  Update parity        ${D}protect new/edited files, drop deleted$N"
-        Say "  ${B}2$N  Verify               ${D}check integrity (offers repair)$N"
-        Say "  ${B}3$N  Repair               ${D}verify and fix damaged files$N"
-        Say "  ${B}4$N  Status               ${D}details and pending changes$N"
-        Say "  ${B}5$N  Verify a path…       ${D}check only a file or folder$N"
-        Say "  ${B}6$N  Settings"
-        Say "  ${B}7$N  Ignore list"
-        Say "  ${B}8$N  Schedule automatic checks"
-        Say "  ${B}9$N  Activity log"
-        Say "  ${B}0$N  Reset (delete all parity)"
-        Say "  ${B}h$N  Help     ${B}q$N  Quit"
+        Say "  ${BOLD}1${RST}  Update parity        ${DIM}protect new/edited files, drop deleted${RST}"
+        Say "  ${BOLD}2${RST}  Verify               ${DIM}check integrity (offers repair)${RST}"
+        Say "  ${BOLD}3${RST}  Repair               ${DIM}verify and fix damaged files${RST}"
+        Say "  ${BOLD}4${RST}  Status               ${DIM}details and pending changes${RST}"
+        Say "  ${BOLD}5${RST}  Verify a path…       ${DIM}check only a file or folder${RST}"
+        Say "  ${BOLD}6${RST}  Settings"
+        Say "  ${BOLD}7${RST}  Ignore list"
+        Say "  ${BOLD}8${RST}  Schedule automatic checks"
+        Say "  ${BOLD}9${RST}  Activity log"
+        Say "  ${BOLD}0${RST}  Reset (delete all parity)"
+        Say "  ${BOLD}h${RST}  Help     ${BOLD}q${RST}  Quit"
         $k = Read-Key
         switch -CaseSensitive ([string]$k.KeyChar) {
             '1' { [void](Cmd-Update); Wait-Key }
@@ -1056,25 +1069,25 @@ function Menu {
 function Menu-Settings {
     while ($true) {
         Clear-Host
-        Say "${B}Settings$N  $D($CONF)$N"
+        Say "${BOLD}Settings${RST}  ${DIM}($CONF)${RST}"
         Say ''
-        Say "  ${B}1$N  Redundancy            $CYN$($S.REDUNDANCY)%$N   ${D}recovery data per file; damage up to ~this % is fixable$N"
-        Say "  ${B}2$N  Notifications         $CYN$($S.NOTIFY)$N   ${D}all / problems / off$N"
-        Say "  ${B}3$N  Keep damaged copies   $CYN$($S.KEEP_DAMAGED)$N   ${D}move them to .parbit-quarantine after repair$N"
-        Say "  ${B}4$N  Scheduled runs repair $CYN$($S.AUTO_REPAIR)$N   ${D}no = scheduled runs only verify and notify$N"
-        Say "  ${B}5$N  Mass-deletion guard   $CYN$($S.DELETE_GUARD)%$N   ${D}ask before dropping parity if this many files vanish$N"
-        Say "  ${B}6$N  Verify reminder       $CYN$($S.VERIFY_REMIND) days$N   ${D}warn when the last full verify is older (0 = off)$N"
-        Say "  ${B}7$N  Parallel verify jobs  $CYN$($S.JOBS)$N   ${D}files checked at once (SSD: try $([Environment]::ProcessorCount); HDD: 1)$N"
-        Say "  ${B}b$N  Back"
+        Say "  ${BOLD}1${RST}  Redundancy            ${CYN}$($CFG.REDUNDANCY)%${RST}   ${DIM}recovery data per file; damage up to ~this % is fixable${RST}"
+        Say "  ${BOLD}2${RST}  Notifications         ${CYN}$($CFG.NOTIFY)${RST}   ${DIM}all / problems / off${RST}"
+        Say "  ${BOLD}3${RST}  Keep damaged copies   ${CYN}$($CFG.KEEP_DAMAGED)${RST}   ${DIM}move them to .parbit-quarantine after repair${RST}"
+        Say "  ${BOLD}4${RST}  Scheduled runs repair ${CYN}$($CFG.AUTO_REPAIR)${RST}   ${DIM}no = scheduled runs only verify and notify${RST}"
+        Say "  ${BOLD}5${RST}  Mass-deletion guard   ${CYN}$($CFG.DELETE_GUARD)%${RST}   ${DIM}ask before dropping parity if this many files vanish${RST}"
+        Say "  ${BOLD}6${RST}  Verify reminder       ${CYN}$($CFG.VERIFY_REMIND) days${RST}   ${DIM}warn when the last full verify is older (0 = off)${RST}"
+        Say "  ${BOLD}7${RST}  Parallel verify jobs  ${CYN}$($CFG.JOBS)${RST}   ${DIM}files checked at once (SSD: try $([Environment]::ProcessorCount); HDD: 1)${RST}"
+        Say "  ${BOLD}b${RST}  Back"
         $k = Read-Key
         switch ([string]$k.KeyChar) {
-            '1' { $v = Read-Host "Redundancy % (1-100) [$($S.REDUNDANCY)]"; if ($v) { Try-Config 'REDUNDANCY' $v; Wait-Key } }
-            '2' { $v = switch ($S.NOTIFY) { 'all' { 'problems' } 'problems' { 'off' } default { 'all' } }; Try-Config 'NOTIFY' $v $true }
-            '3' { $v = 'yes'; if ($S.KEEP_DAMAGED -eq 'yes') { $v = 'no' }; Try-Config 'KEEP_DAMAGED' $v $true }
-            '4' { $v = 'yes'; if ($S.AUTO_REPAIR -eq 'yes') { $v = 'no' }; Try-Config 'AUTO_REPAIR' $v $true }
-            '5' { $v = Read-Host "Guard % (1-100) [$($S.DELETE_GUARD)]"; if ($v) { Try-Config 'DELETE_GUARD' $v; Wait-Key } }
-            '6' { $v = Read-Host "Remind after how many days (0 = off) [$($S.VERIFY_REMIND)]"; if ($v) { Try-Config 'VERIFY_REMIND' $v; Wait-Key } }
-            '7' { $v = Read-Host "Parallel jobs (1-64) [$($S.JOBS)]"; if ($v) { Try-Config 'JOBS' $v; Wait-Key } }
+            '1' { $v = Read-Host "Redundancy % (1-100) [$($CFG.REDUNDANCY)]"; if ($v) { Try-Config 'REDUNDANCY' $v; Wait-Key } }
+            '2' { $v = switch ($CFG.NOTIFY) { 'all' { 'problems' } 'problems' { 'off' } default { 'all' } }; Try-Config 'NOTIFY' $v $true }
+            '3' { $v = 'yes'; if ($CFG.KEEP_DAMAGED -eq 'yes') { $v = 'no' }; Try-Config 'KEEP_DAMAGED' $v $true }
+            '4' { $v = 'yes'; if ($CFG.AUTO_REPAIR -eq 'yes') { $v = 'no' }; Try-Config 'AUTO_REPAIR' $v $true }
+            '5' { $v = Read-Host "Guard % (1-100) [$($CFG.DELETE_GUARD)]"; if ($v) { Try-Config 'DELETE_GUARD' $v; Wait-Key } }
+            '6' { $v = Read-Host "Remind after how many days (0 = off) [$($CFG.VERIFY_REMIND)]"; if ($v) { Try-Config 'VERIFY_REMIND' $v; Wait-Key } }
+            '7' { $v = Read-Host "Parallel jobs (1-64) [$($CFG.JOBS)]"; if ($v) { Try-Config 'JOBS' $v; Wait-Key } }
             default { if ($k.KeyChar -in 'b', 'B', 'q', 'Q' -or $k.Key -eq 'Escape') { return } }
         }
     }
@@ -1091,12 +1104,12 @@ function Try-Config([string]$k, [string]$v, [bool]$silent = $false) {
 
 function Usage {
     Say @"
-${B}parbit $VERSION$N — protect the files in .\parbit with par2 (parity in .\.parbit)
+${BOLD}parbit $VERSION${RST} — protect the files in .\parbit with par2 (parity in .\.parbit)
 
-${B}Usage:$N parbit.bat [options] [command] [args]
+${BOLD}Usage:${RST} parbit.bat [options] [command] [args]
        parbit.bat              interactive menu (double-click) / update (otherwise)
 
-${B}Commands:$N
+${BOLD}Commands:${RST}
   update [--rebuild]       protect new/modified files, drop parity of deleted files
                            --rebuild also redoes files made with another redundancy
   verify [path…]           check integrity (whole folder or just these paths);
@@ -1113,7 +1126,7 @@ ${B}Commands:$N
   menu                     interactive menu
   help                     this text
 
-${B}Options:$N
+${BOLD}Options:${RST}
   -y, --yes       answer yes to every question (reset, deletion guard)
   -n, --dry-run   show what 'update' would do without changing anything
   -v, --verbose   list every file (status, dry run)
@@ -1121,8 +1134,8 @@ ${B}Options:$N
       --no-color  disable colors (also NO_COLOR=1)
   -V, --version   print the version
 
-${B}Exit codes:$N 0 ok, 1 damaged but repairable, 2 unrecoverable/errors, 3 usage error
-${B}Environment:$N PARBIT_REDUNDANCY overrides the redundancy setting
+${BOLD}Exit codes:${RST} 0 ok, 1 damaged but repairable, 2 unrecoverable/errors, 3 usage error
+${BOLD}Environment:${RST} PARBIT_REDUNDANCY overrides the redundancy setting
 "@
 }
 
@@ -1165,7 +1178,7 @@ function Main([string[]]$argv) {
         Say "No 'parbit' folder next to the script ($SCRIPT_DIR): nothing to do."; return 0
     }
 
-    try { $lockStream = [IO.File]::Open($LOCK, 'OpenOrCreate', 'ReadWrite', 'None') }
+    try { $lockStream = New-Object IO.FileStream($LOCK, 'OpenOrCreate', 'ReadWrite', 'None', 1, 'DeleteOnClose') }
     catch {
         if ($cmd -eq 'auto') { Log 'auto: skipped, another instance is running'; return 0 }
         Die 'another instance is already running.'
@@ -1194,5 +1207,10 @@ function Main([string[]]$argv) {
 $code = 0
 try { $code = [int](@(Main $args)[-1]) }
 catch [ParbitExit] { $code = $_.Exception.Code }
-catch { Cleanup; [Console]::Error.WriteLine("parbit: $($_.Exception.Message)"); $code = 2 }
+catch {
+    $msg = "$($_.Exception.Message) (parbit.ps1 line $($_.InvocationInfo.ScriptLineNumber))"
+    Cleanup; [Console]::Error.WriteLine("parbit: unexpected error: $msg")
+    try { Log "ERROR (unexpected): $msg" } catch {}
+    $code = 2
+}
 exit $code

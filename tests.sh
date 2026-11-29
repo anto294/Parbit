@@ -322,6 +322,28 @@ t_fixture_windows() {
     check "subfolder file repaired" cmp -s "parbit/sub dir/a b.bin" ref2
 }
 
+# PowerShell variable names ignore case ($s is $S) and "$x?" reads a variable
+# called "x?": both broke parbit.ps1 once, so check its source here too
+t_ps1_lint() {
+    local out
+    out="$(python3 - "$HERE/parbit.ps1" "$HERE/tests.ps1" <<'PY'
+import re, sys, collections
+for p in sys.argv[1:]:
+    s = open(p, encoding="utf-8-sig").read()
+    g = collections.defaultdict(set)
+    for n in re.findall(r"\$(?:script:|global:)?\{?([A-Za-z_][A-Za-z0-9_]*)", s):
+        g[n.lower()].add(n)
+    for k, v in g.items():
+        if len(v) > 1: print(f"{p}: names differing only in case: {sorted(v)}")
+    for m in re.findall(r'"[^"\n]*\$[A-Za-z_][A-Za-z0-9_]*\?[^"\n]*"', s):
+        print(f"{p}: '?' right after a variable in a string: {m}")
+    if not open(p, "rb").read(3) == b"\xef\xbb\xbf": print(f"{p}: missing UTF-8 BOM")
+PY
+)"
+    check "parbit.ps1 / tests.ps1 lint clean" [ -z "$out" ]
+    [[ -z "$out" ]] || echo "$out"
+}
+
 # ---------------------------------------------------------------- run
 
 FILTER="${1:-}"

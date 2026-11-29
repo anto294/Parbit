@@ -27,7 +27,7 @@ shopt -s nullglob
 if [[ -n "${LC_ALL:-}" ]]; then export LANG="$LC_ALL"; unset LC_ALL; fi
 export LC_NUMERIC=C
 
-VERSION="2.1"
+VERSION="2.1.1"
 SCRIPT="$(readlink -f "${BASH_SOURCE[0]}")"
 SCRIPT_DIR="${SCRIPT%/*}"
 DATA="$SCRIPT_DIR/parbit"
