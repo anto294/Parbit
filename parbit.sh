@@ -27,7 +27,7 @@ shopt -s nullglob
 if [[ -n "${LC_ALL:-}" ]]; then export LANG="$LC_ALL"; unset LC_ALL; fi
 export LC_NUMERIC=C
 
-VERSION="2.0"
+VERSION="2.1"
 SCRIPT="$(readlink -f "${BASH_SOURCE[0]}")"
 SCRIPT_DIR="${SCRIPT%/*}"
 DATA="$SCRIPT_DIR/parbit"
@@ -52,14 +52,17 @@ KEEP_DAMAGED=no      # yes: move damaged copies to .parbit-quarantine instead of
 AUTO_REPAIR=yes      # yes: scheduled runs repair; no: they only verify and notify
 DELETE_GUARD=50      # ask before dropping parity if >= this % of protected files vanished
 VERIFY_REMIND=180    # warn when the last full verify is older than this many days (0 = off)
+JOBS=1               # files verified in parallel (more helps on SSDs with many small files)
+LOG_MAX=1048576      # rotate .parbit.log to .parbit.log.1 above this many bytes
 
-CONF_KEYS=(REDUNDANCY NOTIFY KEEP_DAMAGED AUTO_REPAIR DELETE_GUARD VERIFY_REMIND)
+CONF_KEYS=(REDUNDANCY NOTIFY KEEP_DAMAGED AUTO_REPAIR DELETE_GUARD VERIFY_REMIND JOBS)
 
 valid() { # key value
     case "$1" in
         REDUNDANCY)   [[ "$2" =~ ^[0-9]+$ ]] && (( $2 >= 1 && $2 <= 100 )) ;;
         DELETE_GUARD) [[ "$2" =~ ^[0-9]+$ ]] && (( $2 >= 1 && $2 <= 100 )) ;;
         VERIFY_REMIND) [[ "$2" =~ ^[0-9]+$ ]] && (( $2 <= 3650 )) ;;
+        JOBS)         [[ "$2" =~ ^[0-9]+$ ]] && (( $2 >= 1 && $2 <= 64 )) ;;
         NOTIFY)       [[ "$2" == all || "$2" == problems || "$2" == off ]] ;;
         KEEP_DAMAGED|AUTO_REPAIR) [[ "$2" == yes || "$2" == no ]] ;;
         *) return 1 ;;
@@ -89,6 +92,7 @@ save_config() {
         echo "AUTO_REPAIR=$AUTO_REPAIR    # yes | no (scheduled runs)"
         echo "DELETE_GUARD=$DELETE_GUARD  # % of vanished files that triggers the guard"
         echo "VERIFY_REMIND=$VERIFY_REMIND  # days between full verifies before a reminder (0 = off)"
+        echo "JOBS=$JOBS                  # files verified in parallel (1-64)"
     } >"$CONF"
 }
 
@@ -148,6 +152,10 @@ progress() { # i n label
 say()  { clear_progress; ((QUIET)) || printf '%s\n' "$*"; }
 warn() { clear_progress; printf '%s\n' "$*"; }   # always shown
 log()  { printf '%s  %s\n' "$(date '+%F %T')" "$*" >>"$LOG"; }
+rotate_log() { # keep one old log, .parbit.log.1
+    [[ -f "$LOG" ]] && (( $(stat -c %s -- "$LOG") > LOG_MAX )) && mv -f -- "$LOG" "$LOG.1"
+    return 0
+}
 die()  { clear_progress; printf '%sparbit:%s %s\n' "$RED" "$N" "$*" >&2; exit 3; }
 
 ask() { # question default(y|n) -> 0 yes, 1 no
@@ -366,30 +374,39 @@ list_protected() {
 
 # Compare parbit/ with .parbit/. Fills:
 #   NEW (unprotected) MOD (edited since protected) DEL (parity of vanished files)
+#   DROP (parity of files still there but no longer protected: ignored, emptied,
+#         replaced by a symlink, unsupported name)
 #   MOV_FROM/MOV_TO (moved or renamed: a vanished and a new file with the same size+mtime)
-#   STALE_R (protected with a different redundancy) UNCH IGNORED EMPTY DATA_BYTES
+#   STALE_R (protected with a different redundancy) BADNAME (names with a newline)
+#   UNCH IGNORED EMPTY DATA_BYTES
 scan() {
-    NEW=() MOD=() DEL=() MOV_FROM=() MOV_TO=() STALE_R=() UNCH=0 IGNORED=0 EMPTY=0 DATA_BYTES=0
+    NEW=() MOD=() DEL=() DROP=() MOV_FROM=() MOV_TO=() STALE_R=() BADNAME=()
+    UNCH=0 IGNORED=0 EMPTY=0 DATA_BYTES=0
     local -A seen=() newst=()
-    local f rel st
+    local rec rel st size t frac
     load_ignore
-    while IFS= read -r -d '' f; do
-        rel="${f#"$DATA"/}"
-        [[ -L "$f" ]] && continue
+    # a single find for the whole tree (one stat per file would mean two forks
+    # per file); "-type f" already leaves out symlinks. The mtime is brought to
+    # the format of file_state ("%.9Y": 9 decimals).
+    while IFS= read -r -d '' rec; do
+        size="${rec%% *}"; rec="${rec#* }"; t="${rec%% *}"; rel="${rec#* }"
         if is_ignored "$rel"; then ((IGNORED++)); continue; fi
-        [[ -s "$f" ]] || { ((EMPTY++)); continue; }
+        ((size)) || { ((EMPTY++)); continue; }
+        if [[ "$rel" == *$'\n'* ]]; then BADNAME+=("$rel"); continue; fi
         seen["$rel"]=1
-        st="$(file_state "$f")" || continue
-        DATA_BYTES=$(( DATA_BYTES + ${st%% *} ))
+        t="${t/,/.}"; [[ "$t" == *.* ]] || t+=.0
+        frac="${t#*.}000000000"; st="$size ${t%%.*}.${frac:0:9}"
+        DATA_BYTES=$(( DATA_BYTES + size ))
         if ! meta_get "$STORE/$rel"; then NEW+=("$rel"); newst["$rel"]="$st"
         elif [[ "$st" != "$M_STATE" ]]; then MOD+=("$rel")
         else
             ((UNCH++))
             [[ "$M_R" != "$REDUNDANCY" ]] && STALE_R+=("$rel")
         fi
-    done < <(find "$DATA" -type f -print0 | sort -z)
+    done < <(find "$DATA" -type f -printf '%s %T@ %P\0' | sort -z)
     while IFS= read -r -d '' rel; do
-        [[ -n "${seen["$rel"]+x}" ]] || DEL+=("$rel")
+        [[ -n "${seen["$rel"]+x}" ]] && continue
+        if [[ -e "$DATA/$rel" || -L "$DATA/$rel" ]]; then DROP+=("$rel"); else DEL+=("$rel"); fi
     done < <(list_protected)
 
     # moves: pair vanished and new files by size+mtime, only when unambiguous
@@ -425,7 +442,11 @@ print_list() { # color symbol limit items...
 
 print_plan() { # show what update would do
     local lim=10; ((VERBOSE)) && lim=0
-    if (( ${#NEW[@]} + ${#MOD[@]} + ${#DEL[@]} + ${#MOV_TO[@]} == 0 )); then
+    if (( ${#BADNAME[@]} )); then
+        warn "${YEL}${#BADNAME[@]} file(s) not protected: the name contains a line break${N} (rename to protect):"
+        print_list "$YEL" '!' "$lim" "${BADNAME[@]}"
+    fi
+    if (( ${#NEW[@]} + ${#MOD[@]} + ${#DEL[@]} + ${#DROP[@]} + ${#MOV_TO[@]} == 0 )); then
         say "${GRN}Everything is up to date${N} ($UNCH files protected)."
         ((${#STALE_R[@]})) && say "${YEL}${#STALE_R[@]} files use a different redundancy than ${REDUNDANCY}%${N} — 'update --rebuild' to redo them."
         return 0
@@ -433,6 +454,7 @@ print_plan() { # show what update would do
     ((${#NEW[@]})) && { say "${B}${#NEW[@]} new${N} file(s) to protect:"; print_list "$GRN" + "$lim" "${NEW[@]}"; }
     ((${#MOD[@]})) && { say "${B}${#MOD[@]} modified${N} file(s) to refresh:"; print_list "$YEL" '~' "$lim" "${MOD[@]}"; }
     ((${#DEL[@]})) && { say "${B}${#DEL[@]} deleted${N} file(s), parity to remove:"; print_list "$RED" - "$lim" "${DEL[@]}"; }
+    ((${#DROP[@]})) && { say "${B}${#DROP[@]} no longer protected${N} (now ignored, empty or a link), parity to remove:"; print_list "$RED" - "$lim" "${DROP[@]}"; }
     if ((${#MOV_TO[@]})); then
         local mv=() j
         for j in "${!MOV_TO[@]}"; do mv+=("${MOV_FROM[j]}  →  ${MOV_TO[j]}"); done
@@ -454,9 +476,13 @@ cmd_update() { # [--rebuild]
         ((rebuild && ${#STALE_R[@]})) && say "${#STALE_R[@]} file(s) would be rebuilt at ${REDUNDANCY}%."
         return 0
     fi
+    if ((${#BADNAME[@]} && ! IN_MENU)); then
+        warn "${YEL}${#BADNAME[@]} file(s) not protected: the name contains a line break${N} (rename to protect):"
+        print_list "$YEL" '!' 10 "${BADNAME[@]}"
+    fi
     if ((IN_MENU)); then
         print_plan
-        (( ${#NEW[@]} + ${#MOD[@]} + ${#DEL[@]} + ${#MOV_TO[@]} + (rebuild ? ${#STALE_R[@]} : 0) == 0 )) && return 0
+        (( ${#NEW[@]} + ${#MOD[@]} + ${#DEL[@]} + ${#DROP[@]} + ${#MOV_TO[@]} + (rebuild ? ${#STALE_R[@]} : 0) == 0 )) && return 0
         ask "Proceed?" y || { say "Cancelled."; return 0; }
     fi
 
@@ -500,11 +526,32 @@ cmd_update() { # [--rebuild]
         mod+=("$rel")
     done
     local todo=("${NEW[@]}" "${mod[@]}")
-    ((rebuild)) && todo+=("${STALE_R[@]}")
 
-    # 1) parity of vanished files, with a guard against e.g. an unmounted drive
+    # --rebuild: these files were not edited, so new parity must come from intact
+    # content; a damaged one keeps its old parity (so it stays repairable)
+    if ((rebuild)); then
+        local n=0
+        for rel in "${STALE_R[@]}"; do
+            progress "$((++n))" "${#STALE_R[@]}" "checking $rel"
+            par2_check "$rel"; rc=$?
+            if ((rc == 0)); then todo+=("$rel"); continue; fi
+            warn "${RED}✘ DAMAGED${N} (not rebuilt, old parity kept): $rel"
+            log "damaged, not rebuilt, parity kept: $rel"
+            suspect+=("$rel")
+        done
+        clear_progress
+    fi
+
+    # 1a) parity of files that are still there but no longer protected
+    for rel in "${DROP[@]}"; do
+        rm -rf -- "${STORE:?}/$rel"
+        say "${RED}-${N} removed parity (no longer protected): $rel"; log "removed parity (no longer protected): $rel"
+        ((removed++))
+    done
+
+    # 1b) parity of vanished files, with a guard against e.g. an unmounted drive
     if ((${#DEL[@]})); then
-        local total=$(( UNCH + ${#MOD[@]} + ${#DEL[@]} + moved )) pct
+        local total=$(( UNCH + ${#MOD[@]} + ${#DEL[@]} + ${#DROP[@]} + moved )) pct
         pct=$(( ${#DEL[@]} * 100 / total ))
         if (( total >= 5 && pct >= DELETE_GUARD )); then
             warn "${RED}${B}Warning:${N} ${#DEL[@]} of $total protected files (${pct}%) are missing from parbit/."
@@ -585,41 +632,56 @@ $(short_list "${suspect[@]}")"
 # ---------------------------------------------------------------- verify / repair
 
 REPAIR_OUT=''
+# par2 writes a repaired file as a brand-new file (new inode, default
+# permissions, hard links broken). So par2 repairs a scratch link to the file
+# instead, and the result is written over the real file in place: owner,
+# permissions, ACLs and hard links stay as they were.
 repair_one() { # rel -> 0 repaired, 1 failed
-    local rel="$1" f="$DATA/$1" d="$STORE/$1" before=() after=() x mt ok=1
-    local q; q="$QUAR/$(date +%Y%m%d-%H%M%S)/$rel.damaged"
+    local rel="$1" f="$DATA/$1" d="$STORE/$1" name mt fixed
+    local q; q="$QUAR/$(date +%Y%m%d-%H%M%S)/$rel"
     mt="$(stat -c %.9Y -- "$f")"   # current mtime (differs from meta after a time-zone shift)
-    attach "$rel"
+    meta_get "$d"
+    if (( M_ALIAS )); then name="${M_NAME:-file}"; else name="${M_NAME:-$rel}"; fi
+    make_alias "$f" "$name"; fixed="$ALIAS_DIR/$name"
 
-    if [[ "$ATTACH_MODE" == alias ]]; then
-        # repair the scratch link/copy, then write the result over the real file
-        # in place (keeps owner, permissions and hard links)
-        if REPAIR_OUT="$(par2_in "$d" repair -q -q -B "$P2_BASE" "$PAR" 2>&1)" && [[ -f "$P2_TARGET" ]]; then
-            if [[ "$KEEP_DAMAGED" == yes ]]; then mkdir -p -- "${q%/*}"; cp -p -- "$f" "$q"; fi
-            cat -- "$P2_TARGET" >"$f"
-        else
-            ok=0
-        fi
-    else
-        before=( "$P2_TARGET".[0-9]* )
-        if REPAIR_OUT="$(par2_in "$d" repair -q -q -B "$P2_BASE" "$PAR" 2>&1)"; then
-            # par2 keeps the damaged copy as "file.N": quarantine or delete it
-            after=( "$P2_TARGET".[0-9]* )
-            for x in "${after[@]}"; do
-                [[ " ${before[*]} " == *" $x "* ]] && continue
-                if [[ "$KEEP_DAMAGED" == yes ]]; then mkdir -p -- "${q%/*}"; mv -- "$x" "$q"
-                else rm -f -- "$x"; fi
-            done
-        else
-            ok=0
+    if ! REPAIR_OUT="$(par2_in "$d" repair -q -q -B "$ALIAS_DIR" "$PAR" 2>&1)" || [[ ! -f "$fixed" ]]; then
+        rm -rf -- "$ALIAS_DIR"; log "repair failed: $rel"; return 1
+    fi
+    if [[ ! "$fixed" -ef "$f" ]]; then   # still the same inode = par2 changed nothing
+        if [[ "$KEEP_DAMAGED" == yes ]]; then mkdir -p -- "${q%/*}"; cp -p -- "$f" "$q.damaged"; fi
+        if ! cat -- "$fixed" >"$f"; then
+            # e.g. disk full: keep the repaired copy, the parity is still there too
+            mkdir -p -- "${q%/*}"; mv -f -- "$fixed" "$q.repaired"
+            REPAIR_OUT="could not write the repaired file over $f; repaired copy saved as $q.repaired"
+            rm -rf -- "$ALIAS_DIR"; log "repair failed (write): $rel"; return 1
         fi
     fi
-    detach
-    ((ok)) || { log "repair failed: $rel"; return 1; }
+    rm -rf -- "$ALIAS_DIR"
     touch -m -d "@$mt" -- "$f"   # keep the file's mtime, so the next update has nothing to redo
     meta_restamp "$d" "$(file_state "$f")"
     log "repaired: $rel"
     return 0
+}
+
+# With JOBS > 1, verify in parallel the files par2 can check where they are
+# (protected under their current name, no alias) and keep the exit codes.
+declare -A PRE_RC=()
+precheck() { # rels...
+    PRE_RC=()
+    ((JOBS > 1)) || return 0
+    local rel rc list=() i=0
+    for rel in "$@"; do
+        [[ -f "$DATA/$rel" ]] && meta_get "$STORE/$rel" || continue
+        (( ! M_ALIAS )) && [[ -z "$M_NAME" ]] && list+=("$rel")
+    done
+    ((${#list[@]} > 1)) || return 0
+    while IFS=$'\t' read -r -d '' rc rel; do
+        PRE_RC["$rel"]="$rc"; progress "$((++i))" "${#list[@]}" "$rel"
+    done < <(printf '%s\0' "${list[@]}" | xargs -0 -n1 -P "$JOBS" bash -c '
+        cd -- "$1/$3" 2>/dev/null || { printf "9\t%s\0" "$3"; exit 0; }
+        par2 verify -q -q -B "$2" data.par2 </dev/null >/dev/null 2>&1
+        printf "%s\t%s\0" "$?" "$3"' _ "$STORE" "$DATA")
+    clear_progress
 }
 
 # Turn command-line paths into prefixes relative to parbit/
@@ -650,6 +712,7 @@ cmd_verify() { # mode(0 verify, 1 repair) [paths...]
     mapfile -d '' all < <(list_protected)
     for rel in "${all[@]}"; do matches_filter "$rel" && targets+=("$rel"); done
     ((${#targets[@]})) || { say "No protected files match."; return 0; }
+    precheck "${targets[@]}"
 
     for rel in "${targets[@]}"; do
         ((i++)); progress "$i" "${#targets[@]}" "$rel"
@@ -664,7 +727,9 @@ cmd_verify() { # mode(0 verify, 1 repair) [paths...]
             say "${D}~ modified since protected (run update): $rel${N}"; ((stale++)); continue
         fi
         bytes=$(( bytes + ${st%% *} ))
-        par2_check "$rel"; rc=$?; out="$CHECK_OUT"
+        local pre="${PRE_RC["$rel"]-}"
+        if [[ "$pre" == [012] ]]; then rc=$pre; out=''
+        else par2_check "$rel"; rc=$?; out="$CHECK_OUT"; fi
 
         if [[ "$st" != "$old" ]]; then
             # same size, new timestamp: time-zone shift, "touch", or a same-size edit
@@ -700,12 +765,11 @@ cmd_verify() { # mode(0 verify, 1 repair) [paths...]
     # verify found damage in a terminal: offer to repair right away
     if ((! do_repair && ${#damaged[@]} && IS_TTY && ! ASSUME_YES)) &&
        ask "${#damaged[@]} damaged file(s) can be repaired. Repair now?" y; then
-        local still=()
         for rel in "${damaged[@]}"; do
             if repair_one "$rel"; then say "${GRN}✔ REPAIRED:${N} $rel"; repaired+=("$rel")
-            else warn "${RED}✘ repair FAILED:${N} $rel"; lost+=("$rel"); fi
+            else warn "${RED}✘ repair FAILED:${N} $rel"; printf '%s\n' "$REPAIR_OUT" | sed 's/^/    /'; lost+=("$rel"); fi
         done
-        damaged=("${still[@]}")
+        damaged=()
     fi
 
     local summary="${ok} intact, ${#repaired[@]} repaired, ${#damaged[@]} damaged, ${#lost[@]} unrecoverable"
@@ -753,13 +817,13 @@ cmd_status() {
     else
         say "  Parity size       $(human "$pbytes")"
     fi
-    say "  Pending           ${#NEW[@]} new, ${#MOD[@]} modified, ${#DEL[@]} deleted, ${#MOV_TO[@]} moved"
-    say "  Not protected     $IGNORED ignored, $EMPTY empty"
+    say "  Pending           ${#NEW[@]} new, ${#MOD[@]} modified, ${#DEL[@]} deleted, ${#MOV_TO[@]} moved, ${#DROP[@]} to drop"
+    say "  Not protected     $IGNORED ignored, $EMPTY empty$( ((${#BADNAME[@]})) && printf ', %s%d with a line break in the name%s' "$YEL" "${#BADNAME[@]}" "$N")"
     ((${#STALE_R[@]})) && say "  ${YEL}Other redundancy  ${#STALE_R[@]} files (not ${REDUNDANCY}%) → update --rebuild${N}"
     say "  Last update       $(state_get last_update || echo never)  ${D}$(state_get last_update_result || true)${N}"
     say "  Last verify       $(verify_age)  ${D}$(state_get last_verify_result || true)${N}"
     say "  Schedule          $(timer_state)"
-    say "  Settings          redundancy ${REDUNDANCY}%, notify $NOTIFY, keep damaged $KEEP_DAMAGED, auto-repair $AUTO_REPAIR, guard ${DELETE_GUARD}%, remind ${VERIFY_REMIND}d"
+    say "  Settings          redundancy ${REDUNDANCY}%, notify $NOTIFY, keep damaged $KEEP_DAMAGED, auto-repair $AUTO_REPAIR, guard ${DELETE_GUARD}%, remind ${VERIFY_REMIND}d, jobs $JOBS"
     ((qbytes)) && say "  Quarantine        $(human "$qbytes") in .parbit-quarantine/"
     if ((VERBOSE)); then say ""; print_plan; fi
     return 0
@@ -819,6 +883,8 @@ cmd_schedule() { # [daily|weekly|monthly|off|status]
     cat >"$UNIT_DIR/$UNIT.service" <<EOF
 [Unit]
 Description=parbit: protect and check files in ${SCRIPT_DIR//%/%%}/parbit
+# skip quietly (no failure) while the drive is not mounted
+ConditionPathIsDirectory=${DATA//%/%%}
 
 [Service]
 Type=oneshot
@@ -879,17 +945,17 @@ EOF
     if ((IS_TTY)); then
         "${VISUAL:-${EDITOR:-nano}}" "$IGNORE_FILE" </dev/tty
         scan
-        say "Ignored files now: $IGNORED.  Pending: ${#NEW[@]} new, ${#MOD[@]} modified, ${#DEL[@]} to drop."
+        say "Ignored files now: $IGNORED.  Pending: ${#NEW[@]} new, ${#MOD[@]} modified, $(( ${#DEL[@]} + ${#DROP[@]} )) to drop."
     else
         cat "$IGNORE_FILE"
     fi
 }
 
 cmd_log() { # [lines]
-    [[ -f "$LOG" ]] || { say "Log is empty."; return 0; }
+    [[ -f "$LOG" || -f "$LOG.1" ]] || { say "Log is empty."; return 0; }
     local n="${1:-40}"
     [[ "$n" =~ ^[0-9]+$ ]] || die "log: lines must be a number"
-    tail -n "$n" -- "$LOG" | sed -E \
+    cat -- "$LOG.1" "$LOG" 2>/dev/null | tail -n "$n" | sed -E \
         -e "s/(ERROR|FAILED|NOT repairable|UNRECOVERABLE|damaged)/${RED}\1${N}/" \
         -e "s/(repaired|protected)/${GRN}\1${N}/" -e "s/^([0-9-]+ [0-9:]+)/${D}\1${N}/"
 }
@@ -898,7 +964,7 @@ cmd_log() { # [lines]
 
 menu_header() {
     scan
-    local prot=$(( UNCH + ${#MOD[@]} + ${#MOV_TO[@]} )) pend=$(( ${#NEW[@]} + ${#MOD[@]} + ${#DEL[@]} + ${#MOV_TO[@]} ))
+    local prot=$(( UNCH + ${#MOD[@]} + ${#MOV_TO[@]} )) pend=$(( ${#NEW[@]} + ${#MOD[@]} + ${#DEL[@]} + ${#DROP[@]} + ${#MOV_TO[@]} ))
     printf '\e[H\e[2J'
     say "${B}${CYN}parbit${N} $VERSION  ${D}$SCRIPT_DIR${N}"
     say "  ${B}$prot${N} files protected ($(human "$DATA_BYTES")), redundancy ${REDUNDANCY}%"
@@ -962,6 +1028,7 @@ menu_settings() {
         say "  ${B}4${N}  Scheduled runs repair ${CYN}$AUTO_REPAIR${N}   ${D}no = scheduled runs only verify and notify${N}"
         say "  ${B}5${N}  Mass-deletion guard   ${CYN}${DELETE_GUARD}%${N}   ${D}ask before dropping parity if this many files vanish${N}"
         say "  ${B}6${N}  Verify reminder       ${CYN}${VERIFY_REMIND} days${N}   ${D}warn when the last full verify is older (0 = off)${N}"
+        say "  ${B}7${N}  Parallel verify jobs  ${CYN}${JOBS}${N}   ${D}files checked at once (SSD: try $(nproc 2>/dev/null || echo 4); HDD: 1)${N}"
         say "  ${B}b${N}  Back"
         read -rsn1 -p "› " c </dev/tty; echo
         case "$c" in
@@ -974,6 +1041,8 @@ menu_settings() {
                [[ -n "$v" ]] && { cmd_config DELETE_GUARD "$v"; pause; } ;;
             6) read -r -p "Remind after how many days (0 = off) [$VERIFY_REMIND]: " v </dev/tty
                [[ -n "$v" ]] && { cmd_config VERIFY_REMIND "$v"; pause; } ;;
+            7) read -r -p "Parallel jobs (1-64) [$JOBS]: " v </dev/tty
+               [[ -n "$v" ]] && { cmd_config JOBS "$v"; pause; } ;;
             b|B|q|Q|$'\e') return ;;
         esac
     done
@@ -1059,6 +1128,7 @@ if ! flock -n 9; then
     [[ "$cmd" == auto ]] && { log "auto: skipped, another instance is running"; exit 0; }
     die "another instance is already running."
 fi
+rotate_log
 [[ -d "$DATA" ]] && recover_journal
 
 case "$cmd" in

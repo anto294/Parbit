@@ -18,7 +18,7 @@ Put `parbit.sh` next to a folder called `parbit/` and run it in a terminal:
 That opens the interactive menu (it offers to create `parbit/` if missing):
 
 ```
-parbit 2.0  /media/disk
+parbit 2.1  /media/disk
   1520 files protected (212.4GB), redundancy 20%
   Pending: 3 new, 1 modified, 0 deleted
   Last verify: 2026-05-02 10:14:03 (208 days ago) — time for a verify
@@ -75,9 +75,11 @@ Stored in `.parbit.conf`, changed via the menu or `./parbit.sh config <key> <val
 | `AUTO_REPAIR` | yes | `no`: scheduled runs only verify and notify |
 | `DELETE_GUARD` | 50 | if this % of protected files vanished, ask before dropping their parity |
 | `VERIFY_REMIND` | 180 | remind when the last full verify is older than this many days (0 = off) |
+| `JOBS` | 1 | files verified in parallel; on an SSD with many small files try the CPU count, on a hard disk keep 1 |
 
 Changing the redundancy only applies to new/edited files; `update --rebuild` (or the
-prompt shown when you change it) redoes the existing ones.
+prompt shown when you change it) redoes the existing ones. Each file is verified before
+its parity is rebuilt: a damaged one keeps its old parity, so it can still be repaired.
 
 ## Ignore list
 
@@ -89,7 +91,10 @@ cache          a file or folder called "cache" at any depth
 videos/*.mkv   a path pattern
 ```
 
-Empty files and symlinks are never protected.
+Empty files and symlinks are never protected, nor are files whose name contains a line
+break (they are listed with a warning). When a file that had parity becomes ignored,
+empty or a symlink, its parity is dropped at the next `update` (this does not trigger
+the mass-deletion guard).
 
 ## How it works
 
@@ -112,15 +117,19 @@ Empty files and symlinks are never protected.
   it is reported as damage and the old parity is kept for `repair`, never rebuilt.
 - Block size is chosen per file (4 KiB blocks up to ~8 MB, 2000 blocks above), so a bad
   sector costs one block and small files don't get oversized parity.
-- A repair writes the fixed file, removes (or quarantines) the damaged copy and restores
-  the original mtime, so the next `update` has nothing to redo.
+- A repair runs par2 on a scratch link to the file, then writes the fixed content over
+  the original in place: owner, permissions, ACLs and hard links are kept, the original
+  mtime is restored (so the next `update` has nothing to redo), and with `KEEP_DAMAGED=yes`
+  the damaged copy goes to `.parbit-quarantine/`. If the write fails (e.g. disk full) the
+  repaired copy is saved there as `<name>.repaired`.
 - Files whose path contains `*` or `?` (which par2 treats as wildcards) are processed
   through a temporary hard link; this is transparent.
 - Parity is built in a temp folder and swapped in, so an interrupted run never leaves a
   half-written set. Only one instance runs at a time.
 - **Mass-deletion guard:** if many protected files disappear at once (e.g. the drive is
   not mounted properly), their parity is kept until you confirm (`update -y`).
-- Everything is logged to `.parbit.log`; last runs are tracked in `.parbit.state`.
+- Everything is logged to `.parbit.log` (rotated to `.parbit.log.1` above 1 MB); last
+  runs are tracked in `.parbit.state`.
 
 par2 protects against damage, not against losing the drive: the parity is on the same
 disk as the data. Keep a separate backup of anything irreplaceable.
@@ -128,6 +137,13 @@ disk as the data. Keep a separate backup of anything irreplaceable.
 ## Scheduling
 
 `./parbit.sh schedule weekly` installs a systemd user timer (`~/.config/systemd/user/parbit-*.timer`)
-that runs `auto` at low CPU/IO priority and notifies you of problems. Remove it with
-`schedule off`. For an external drive that isn't always connected, running the menu by
+that runs `auto` at low CPU/IO priority and notifies you of problems. While the drive is
+not mounted the run is skipped quietly. Remove it with `schedule off`. For an external drive that isn't always connected, running the menu by
 hand plus the verify reminder is usually more practical.
+
+## Tests
+
+`./tests.sh` runs end-to-end tests with real par2 in temporary folders (simulated bit
+rot, renames, time-zone shifts, wildcard names, guard, parallel verify, repair keeping
+inode and permissions…). `./tests.sh rename` runs only the tests matching a word. Your
+data is never touched.
