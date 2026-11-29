@@ -91,7 +91,7 @@ zip before unpacking → *Properties* → *Unblock*.
 the `.bat`. If you run `parbit.ps1` directly, use
 `powershell -ExecutionPolicy Bypass -File parbit.ps1`.
 
-**Strange characters instead of ✔ or →.** Use Windows Terminal, or a console font with
+**Strange characters instead of ✓ or →.** Use Windows Terminal, or a console font with
 those symbols. The output is UTF-8.
 
 **A file can't be checked: "being used by another process".** Close the program that

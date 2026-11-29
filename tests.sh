@@ -273,7 +273,7 @@ t_verify_path() {
     setup verify_path
     mkdir parbit/d; rnd parbit/d/a 1000; rnd parbit/b 1000; pb update >/dev/null
     local out; out="$(pb verify parbit/d)"
-    check "only 1 checked" has "$out" "Checked 1 files"
+    check "only 1 checked" has "$out" "Checked 1 file ("
     check "partial verify not recorded" [ -z "$(grep last_verify= .parbit.state)" ]
 }
 

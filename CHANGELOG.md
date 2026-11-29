@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.2 — 2026-11-29
+
+### Fixed
+- Windows: desktop notifications no longer pause the run for 6 seconds (a key pressed
+  meanwhile was taken as the answer to the next "Press any key").
+- Windows: the menu clears the screen again in Windows Terminal.
+- Windows: `log` coloured "error" inside "0 errors".
+- The time shown after a verify no longer includes the wait for the "Repair now?" answer.
+- "1 file" instead of "1 files"; ✓ instead of ✔, which Windows Terminal drew as an emoji.
+
 ## 2.1 — 2026-11-29
 
 ### New

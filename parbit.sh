@@ -27,7 +27,7 @@ shopt -s nullglob
 if [[ -n "${LC_ALL:-}" ]]; then export LANG="$LC_ALL"; unset LC_ALL; fi
 export LC_NUMERIC=C
 
-VERSION="2.1.1"
+VERSION="2.1.2"
 SCRIPT="$(readlink -f "${BASH_SOURCE[0]}")"
 SCRIPT_DIR="${SCRIPT%/*}"
 DATA="$SCRIPT_DIR/parbit"
@@ -169,6 +169,7 @@ ask() { # question default(y|n) -> 0 yes, 1 no
 
 pause() { ((IN_MENU)) && { printf '\n%sPress any key to continue…%s' "$D" "$N"; read -rsn1 </dev/tty; echo; }; return 0; }
 
+plural() { if (( $1 == 1 )); then printf '%d %s' "$1" "$2"; else printf '%d %ss' "$1" "$2"; fi; }   # n word
 human() { numfmt --to=iec --suffix=B --format='%.1f' "${1:-0}" 2>/dev/null || echo "${1:-0}B"; }
 dir_bytes() { [[ -d "$1" ]] && du -sb -- "$1" 2>/dev/null | cut -f1 || echo 0; }
 
@@ -747,7 +748,7 @@ cmd_verify() { # mode(0 verify, 1 repair) [paths...]
             0) ((ok++)) ;;
             1)
                 if ((do_repair)); then
-                    if repair_one "$rel"; then say "${GRN}✔ REPAIRED:${N} $rel"; repaired+=("$rel")
+                    if repair_one "$rel"; then say "${GRN}✓ REPAIRED:${N} $rel"; repaired+=("$rel")
                     else warn "${RED}✘ repair FAILED:${N} $rel"; printf '%s\n' "$REPAIR_OUT" | sed 's/^/    /'; lost+=("$rel"); fi
                 else
                     say "${YEL}✘ DAMAGED (repairable):${N} $rel"; log "damaged (repairable): $rel"
@@ -761,12 +762,13 @@ cmd_verify() { # mode(0 verify, 1 repair) [paths...]
         esac
     done
     clear_progress
+    local elapsed=$((SECONDS - t0))   # before the question below, which waits for an answer
 
     # verify found damage in a terminal: offer to repair right away
     if ((! do_repair && ${#damaged[@]} && IS_TTY && ! ASSUME_YES)) &&
        ask "${#damaged[@]} damaged file(s) can be repaired. Repair now?" y; then
         for rel in "${damaged[@]}"; do
-            if repair_one "$rel"; then say "${GRN}✔ REPAIRED:${N} $rel"; repaired+=("$rel")
+            if repair_one "$rel"; then say "${GRN}✓ REPAIRED:${N} $rel"; repaired+=("$rel")
             else warn "${RED}✘ repair FAILED:${N} $rel"; printf '%s\n' "$REPAIR_OUT" | sed 's/^/    /'; lost+=("$rel"); fi
         done
         damaged=()
@@ -774,7 +776,7 @@ cmd_verify() { # mode(0 verify, 1 repair) [paths...]
 
     local summary="${ok} intact, ${#repaired[@]} repaired, ${#damaged[@]} damaged, ${#lost[@]} unrecoverable"
     say ""
-    say "${B}Checked${N} ${#targets[@]} files ($(human "$bytes")) in $((SECONDS - t0))s:" \
+    say "${B}Checked${N} $(plural ${#targets[@]} file) ($(human "$bytes")) in ${elapsed}s:" \
         "${GRN}$ok intact${N}, ${GRN}${#repaired[@]} repaired${N}," \
         "${YEL}${#damaged[@]} damaged${N}, ${RED}${#lost[@]} unrecoverable${N}"
     if ((! ${#FILTERS[@]})); then
@@ -789,7 +791,7 @@ cmd_verify() { # mode(0 verify, 1 repair) [paths...]
     ((${#damaged[@]}))  && notify problem "parbit: ${#damaged[@]} damaged file(s)" "Repairable with 'parbit.sh repair':
 $(short_list "${damaged[@]}")"
     ((${#lost[@]}))     && notify problem "parbit: UNRECOVERABLE file(s)" "$(short_list "${lost[@]}")"
-    (( ${#repaired[@]} + ${#damaged[@]} + ${#lost[@]} == 0 )) && notify info "parbit: all files intact" "$ok files checked"
+    (( ${#repaired[@]} + ${#damaged[@]} + ${#lost[@]} == 0 )) && notify info "parbit: all files intact" "$(plural "$ok" file) checked"
 
     ((${#lost[@]})) && return 2
     ((${#damaged[@]})) && return 1

@@ -226,7 +226,7 @@ Run-Test 'parallel_verify' {
 Run-Test 'verify_path' {
     Setup 'verify_path'
     Rnd 'parbit\d\a' 1000; Rnd 'parbit\b' 1000; Pb update | Out-Null
-    $o = Pb verify 'parbit\d'; Check 'only 1 checked' (Has $o 'Checked 1 files')
+    $o = Pb verify 'parbit\d'; Check 'only 1 checked' (Has $o 'Checked 1 file (')
 }
 
 Run-Test 'log_rotation' {

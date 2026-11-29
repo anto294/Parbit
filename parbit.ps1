@@ -14,7 +14,7 @@ Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch {}
 
-$VERSION    = '2.1.1'
+$VERSION    = '2.1.2'
 $SCRIPT_DIR = $PSScriptRoot
 $DATA       = Join-Path $SCRIPT_DIR 'parbit'
 $STORE      = Join-Path $SCRIPT_DIR '.parbit'
@@ -170,6 +170,9 @@ function Wait-Key {
     if ($IN_MENU) { [Console]::Write("`n${DIM}Press any key to continue…${RST}"); [void][Console]::ReadKey($true); [Console]::WriteLine() }
 }
 
+function Plural([long]$n, [string]$word) { if ($n -eq 1) { return "1 $word" }; return "$n ${word}s" }
+function Clear-Screen { if (-not [Console]::IsOutputRedirected) { [Console]::Write("$([char]27)[H$([char]27)[2J$([char]27)[3J") } }
+
 function Human([long]$n) {
     $u = 'B', 'KB', 'MB', 'GB', 'TB', 'PB'; $x = [double]$n; $i = 0
     while ($x -ge 1024 -and $i -lt $u.Count - 1) { $x /= 1024; $i++ }
@@ -186,15 +189,17 @@ function Dir-Bytes([string]$p) {
 function Notify([string]$kind, [string]$title, [string]$body) {
     Log ("NOTIFY: $title — " + ($body -replace "`n", ' | '))
     if ($CFG.NOTIFY -eq 'off' -or ($CFG.NOTIFY -eq 'problems' -and $kind -eq 'info')) { return }
+    # the balloon lives in a hidden process of its own: showing it must not block
+    # (a key pressed meanwhile would be eaten by the next "Press any key")
     try {
-        Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-        $ni = New-Object Windows.Forms.NotifyIcon
-        $ni.Icon = [Drawing.SystemIcons]::Information
-        if ($kind -eq 'problem') { $ni.Icon = [Drawing.SystemIcons]::Warning }
-        $ni.Visible = $true
-        $ni.ShowBalloonTip(10000, $title, $body, [Windows.Forms.ToolTipIcon]::None)
-        Start-Sleep -Seconds 6
-        $ni.Dispose()
+        $icon = 'Information'; if ($kind -eq 'problem') { $icon = 'Warning' }
+        $t = "'" + ($title -replace "'", "''") + "'"; $b = "'" + ($body -replace "'", "''") + "'"
+        $code = 'Add-Type -AssemblyName System.Windows.Forms, System.Drawing; ' +
+                '$ni = New-Object Windows.Forms.NotifyIcon; $ni.Icon = [Drawing.SystemIcons]::' + $icon + '; $ni.Visible = $true; ' +
+                '$ni.ShowBalloonTip(10000, ' + $t + ', ' + $b + ', [Windows.Forms.ToolTipIcon]::None); Start-Sleep -Seconds 10; $ni.Dispose()'
+        $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))
+        Start-Process -FilePath (Get-Process -Id $PID).Path -WindowStyle Hidden `
+            -ArgumentList '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', $enc
     } catch {}
 }
 
@@ -790,7 +795,7 @@ function Cmd-Verify([bool]$doRepair, $paths) {
             0 { $ok++ }
             1 {
                 if ($doRepair) {
-                    if (Repair-One $rel) { Say "${GRN}✔ REPAIRED:${RST} $rel"; $repaired.Add($rel) }
+                    if (Repair-One $rel) { Say "${GRN}✓ REPAIRED:${RST} $rel"; $repaired.Add($rel) }
                     else { Warn "${RED}✘ repair FAILED:${RST} $rel"; Warn "    $($script:REPAIR_OUT)"; $lost.Add($rel) }
                 } else {
                     Say "${YEL}✘ DAMAGED (repairable):${RST} $rel"; Log "damaged (repairable): $rel"; $damaged.Add($rel)
@@ -801,12 +806,13 @@ function Cmd-Verify([bool]$doRepair, $paths) {
         }
     }
     Clear-Progress
+    $elapsed = [int]((Get-Date) - $t0).TotalSeconds   # before the question below, which waits for an answer
 
     # verify found damage in a terminal: offer to repair right away
     if (-not $doRepair -and $damaged.Count -and $IS_TTY -and -not $ASSUME_YES -and
         (Ask "$($damaged.Count) damaged file(s) can be repaired. Repair now?" 'y')) {
         foreach ($rel in $damaged) {
-            if (Repair-One $rel) { Say "${GRN}✔ REPAIRED:${RST} $rel"; $repaired.Add($rel) }
+            if (Repair-One $rel) { Say "${GRN}✓ REPAIRED:${RST} $rel"; $repaired.Add($rel) }
             else { Warn "${RED}✘ repair FAILED:${RST} $rel"; Warn "    $($script:REPAIR_OUT)"; $lost.Add($rel) }
         }
         $damaged = New-List
@@ -814,7 +820,7 @@ function Cmd-Verify([bool]$doRepair, $paths) {
 
     $summary = "$ok intact, $($repaired.Count) repaired, $($damaged.Count) damaged, $($lost.Count) unrecoverable"
     Say ''
-    Say ("${BOLD}Checked${RST} $($targets.Count) files ($(Human $bytes)) in $([int]((Get-Date) - $t0).TotalSeconds)s: " +
+    Say ("${BOLD}Checked${RST} $(Plural $targets.Count 'file') ($(Human $bytes)) in ${elapsed}s: " +
          "${GRN}$ok intact${RST}, ${GRN}$($repaired.Count) repaired${RST}, ${YEL}$($damaged.Count) damaged${RST}, ${RED}$($lost.Count) unrecoverable${RST}")
     if (-not $script:FILTERS.Count) {
         Scan
@@ -826,7 +832,7 @@ function Cmd-Verify([bool]$doRepair, $paths) {
     if ($repaired.Count) { Notify 'problem' "parbit: $($repaired.Count) file(s) repaired" (Short-List $repaired) }
     if ($damaged.Count)  { Notify 'problem' "parbit: $($damaged.Count) damaged file(s)" ("Repairable with 'parbit.bat repair':`n" + (Short-List $damaged)) }
     if ($lost.Count)     { Notify 'problem' 'parbit: UNRECOVERABLE file(s)' (Short-List $lost) }
-    if ($repaired.Count + $damaged.Count + $lost.Count -eq 0) { Notify 'info' 'parbit: all files intact' "$ok files checked" }
+    if ($repaired.Count + $damaged.Count + $lost.Count -eq 0) { Notify 'info' 'parbit: all files intact' "$(Plural $ok 'file') checked" }
 
     if ($lost.Count) { return 2 }
     if ($damaged.Count) { return 1 }
@@ -993,8 +999,8 @@ function Cmd-Log([string]$lines = '40') {
     if ($lines -notmatch '^\d+$') { Die 'log: lines must be a number' }
     $all = @(); foreach ($p in "$LOG.1", $LOG) { if (Test-Path -LiteralPath $p) { $all += [IO.File]::ReadAllLines($p, $UTF8) } }
     foreach ($l in ($all | Select-Object -Last ([int]$lines))) {
-        $l = $l -replace '(ERROR|FAILED|NOT repairable|UNRECOVERABLE|damaged)', "${RED}`$1${RST}"
-        $l = $l -replace '(repaired|protected)', "${GRN}`$1${RST}"
+        $l = $l -creplace '(ERROR|FAILED|NOT repairable|UNRECOVERABLE|damaged)', "${RED}`$1${RST}"
+        $l = $l -creplace '(repaired|protected)', "${GRN}`$1${RST}"
         $l = $l -replace '^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)', "${DIM}`$1${RST}"
         Say $l
     }
@@ -1006,7 +1012,7 @@ function Cmd-Log([string]$lines = '40') {
 function Menu-Header {
     Scan
     $prot = $script:UNCH + $script:MOD.Count + $script:MOV_TO.Count
-    Clear-Host
+    Clear-Screen
     Say "${BOLD}${CYN}parbit${RST} $VERSION  ${DIM}$SCRIPT_DIR${RST}"
     Say "  ${BOLD}$prot${RST} files protected ($(Human $script:DATA_BYTES)), redundancy $($CFG.REDUNDANCY)%"
     if (Pending-Count) { Say "  ${YEL}Pending: $($script:NEW.Count) new, $($script:MOD.Count) modified, $($script:DEL.Count) deleted, $($script:MOV_TO.Count) moved${RST}" }
@@ -1060,15 +1066,15 @@ function Menu {
             '9' { [void](Cmd-Log '40'); Wait-Key }
             '0' { [void](Cmd-Reset); Wait-Key }
             { $_ -in 'h', 'H', '?' } { Usage; Wait-Key }
-            { $_ -in 'q', 'Q' } { Clear-Host; return 0 }
-            default { if ($k.Key -eq 'Escape') { Clear-Host; return 0 } }
+            { $_ -in 'q', 'Q' } { Clear-Screen; return 0 }
+            default { if ($k.Key -eq 'Escape') { Clear-Screen; return 0 } }
         }
     }
 }
 
 function Menu-Settings {
     while ($true) {
-        Clear-Host
+        Clear-Screen
         Say "${BOLD}Settings${RST}  ${DIM}($CONF)${RST}"
         Say ''
         Say "  ${BOLD}1${RST}  Redundancy            ${CYN}$($CFG.REDUNDANCY)%${RST}   ${DIM}recovery data per file; damage up to ~this % is fixable${RST}"
