@@ -10,6 +10,8 @@ photo that won't open.
 ![Linux](https://img.shields.io/badge/Linux-stable-green)
 ![Windows](https://img.shields.io/badge/Windows-stable-green)
 
+**Website:** [drsprojects.app/parbit](https://drsprojects.app/parbit/) · **Docs:** [docs.drsprojects.app/parbit](https://docs.drsprojects.app/parbit/)
+
 ```
 parbit 2.1  /media/archive
   1520 files protected (212.4GB), redundancy 20%
