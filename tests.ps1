@@ -300,7 +300,8 @@ Run-Test 'moved_equal_files' { # same size and time: the name tells them apart
 
 Run-Test 'moved_and_time_zone' { # renamed on a computer in another time zone, and damaged meanwhile
     Setup 'moved_and_time_zone'
-    Rnd 'parbit\a.bin' 50000; Rnd 'parbit\b.bin' 50000; Copy-Item 'parbit\a.bin' 'ref'; Pb update | Out-Null
+    # (different sizes: two files written one after the other can get the same time)
+    Rnd 'parbit\a.bin' 50000; Rnd 'parbit\b.bin' 40000; Copy-Item 'parbit\a.bin' 'ref'; Pb update | Out-Null
     Rot 'parbit\a.bin' 9000; [void][IO.Directory]::CreateDirectory((Full 'parbit\new')); Move-Item 'parbit\a.bin' 'parbit\new\x.bin'; Move-Item 'parbit\b.bin' 'parbit\new\y.bin'
     foreach ($n in 'parbit\new\x.bin', 'parbit\new\y.bin') { [IO.File]::SetLastWriteTimeUtc((Full $n), [IO.File]::GetLastWriteTimeUtc((Full $n)).AddHours(-9)) }
     $o = Pb update; Check 'moved, not new; the damage is seen' (Has $o '0 new, 0 refreshed, 0 removed, 0 errors, 2 moved, 1 re-dated, 1 damaged')
@@ -313,6 +314,9 @@ Run-Test 'case_rename' { # a new case in a name is still the same file (on a dri
     if (-not (Test-Path 'PARBIT\foto\img1.jpg')) { return }
     Rename-Item 'parbit\Foto' 'tmp'; Rename-Item 'parbit\tmp' 'foto'
     $o = Pb update; Check 'nothing removed' (Has $o '0 new, 0 refreshed, 0 removed, 0 errors'); $o = Pb verify; Check 'intact' (Has $o '2 intact')
+    # moved, then a new case: on exFAT the check renames the file, and must give it back its present name
+    Move-Item 'parbit\foto\IMG2.JPG' 'parbit\moved.jpg'; Pb update | Out-Null; Rename-Item 'parbit\moved.jpg' 'tmp'; Rename-Item 'parbit\tmp' 'MOVED.jpg'
+    $o = Pb verify; Check 'still intact' (Has $o '2 intact'); Check 'the new case stays' (@(Get-ChildItem 'parbit' -File | ForEach-Object { $_.Name }) -ccontains 'MOVED.jpg')
 }
 
 Run-Test 'other_file_system' { # copied to a drive with coarser times: damage must not become "correct" parity

@@ -72,7 +72,9 @@ Parbit/
 Both read and write the same `.parbit/`, settings, ignore list, log and journal. A run
 interrupted on one system is completed by the next run on the other.
 
-Use **exFAT** (or NTFS) for a drive shared with Linux: both systems read and write it.
+Use **exFAT** (or NTFS) for a drive shared with Linux: both systems read and write it. On
+Linux, use the kernel's own exFAT driver (Linux 5.7 or later, every current distribution). The
+older `exfat-fuse` can go on showing the old content of a file whose name changed only in case.
 If the two computers use different time zones, timestamps may appear shifted; Parbit
 recognises this (see [time-zone shifts](how-it-works.md#time-zone-shifts-and-other-file-systems)) and only
 records the new time after checking the content.

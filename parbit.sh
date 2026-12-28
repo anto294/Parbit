@@ -179,7 +179,8 @@ ask() { # question default(y|n) -> 0 yes, 1 no
 
 pause() { ((IN_MENU)) && { echo; read_key "${D}Press any key to continue…${N}"; }; return 0; }
 
-plural() { if (( $1 == 1 )); then printf '%d %s' "$1" "$2"; else printf '%d %ss' "$1" "$2"; fi; }   # n word
+noun() { if (( $1 == 1 )); then echo "$2"; else echo "${2}s"; fi; }   # n word: the word, or its plural
+plural() { echo "$1 $(noun "$1" "$2")"; }                            # n word: "n words"
 human() { numfmt --to=iec --suffix=B --format='%.1f' "${1:-0}" 2>/dev/null || echo "${1:-0}B"; }
 dir_bytes() { local n=''; [[ -d "$1" ]] && n="$(du -sb -- "$1" 2>/dev/null | cut -f1)"; echo "${n:-0}"; }
 
@@ -295,7 +296,7 @@ set_name() { # rel -> SET_NAME, the file's name inside its parity set (and M_*)
     local out
     meta_get "$STORE/$1"
     if (( M_ALIAS )); then SET_NAME="${M_NAME:-file}"; return; fi
-    SET_NAME="${M_NAME:-$1}"
+    SET_NAME="${M_NAME:-${AS_STORED["$1"]-$1}}"
     needs_alias "$SET_NAME" || return 0
     # a set made by Parbit 2.1 or older: ask par2 how it spells that name, and use a link called so
     rm -rf -- "$ALIAS_DIR"; mkdir -p -- "$ALIAS_DIR"
@@ -308,8 +309,8 @@ attach() { # rel -> P2_BASE, P2_TARGET; fails if par2 can't be given the file (n
     local f="$DATA/$1" dst p d
     ATTACH_REL="$1" ATTACH_DIRS=()
     set_name "$1"
-    if (( ! M_ALIAS )) && [[ "$SET_NAME" == "$1" ]]; then
-        P2_BASE="$DATA"; P2_TARGET="$f"; ATTACH_MODE=direct; return 0
+    if (( ! M_ALIAS )) && { [[ "$SET_NAME" == "$1" ]] || { ((NOCASE)) && [[ "${SET_NAME,,}" == "${1,,}" ]]; }; }; then
+        P2_BASE="$DATA"; P2_TARGET="$DATA/$SET_NAME"; ATTACH_MODE=direct; return 0
     fi
     P2_BASE="$ALIAS_DIR"; P2_TARGET="$ALIAS_DIR/$SET_NAME"; ATTACH_MODE=alias
     link_alias "$f" "$SET_NAME" && return 0
@@ -414,8 +415,11 @@ clock_shift() { # old_state new_state
 # Run par2 verify in a parity folder -> CHECK_RC (par2's exit code), CHECK_OUT, and
 # CHECK_BLOCKS: the recovery blocks par2 could load (empty: unknown).
 # (also run by precheck, in other processes)
-run_verify() { # parity_dir base
+run_verify() { # parity_dir base [file]
     local out
+    # exFAT, FAT: read the file from the drive, not from memory. exfat-fuse also keeps old
+    # content there, for a name that changed only in case.
+    ((NOCASE)) && [[ -n "${3:-}" ]] && dd if="$3" iflag=nocache count=0 status=none 2>/dev/null
     [[ -e "$1/data.par2" ]] || : >"$1/data.par2"   # par2 wants this file, but the others hold a copy of all it says
     CHECK_OUT="$(cd -- "$1" || exit 9; par2 verify -B "$2" data.par2 </dev/null 2>&1)"; CHECK_RC=$?
     out="$CHECK_OUT" CHECK_BLOCKS=''
@@ -446,7 +450,7 @@ par2_check() { # rel
     local f="$DATA/$1"
     UNREADABLE=0 CHECK_BLOCKS=''
     if [[ ! -r "$f" ]]; then CHECK_RC=9 CHECK_OUT="no permission to read it"; return 9; fi
-    if attach "$1"; then run_verify "$STORE/$1" "$P2_BASE"
+    if attach "$1"; then run_verify "$STORE/$1" "$P2_BASE" "$P2_TARGET"
     else CHECK_RC=9 CHECK_OUT="no space for a scratch copy"; fi
     detach
     if (( CHECK_RC > 2 && CHECK_RC != 9 )) && ! cat -- "$f" >/dev/null 2>&1; then
@@ -490,8 +494,15 @@ list_protected() {
         done
 }
 
-# exFAT, FAT and similar drives: "Photo.JPG" and "photo.jpg" are the same file
-drive_ignores_case() { [[ "$SCRIPT_DIR/.PARBIT" -ef "$SCRIPT_DIR/.parbit" ]]; }
+# exFAT, FAT and similar drives: "Photo.JPG" and "photo.jpg" are the same file. There
+# .PARBIT exists too, and yet the folder has only one entry with that name. (With -ef some
+# drivers would fool us: exfat-fuse gives the two names different inode numbers.)
+# AS_STORED: files whose name has changed only in case -> the name of their parity folder.
+NOCASE=0
+declare -A AS_STORED=()
+drive_ignores_case() { # -> NOCASE
+    NOCASE=0; [[ -e "$SCRIPT_DIR/.PARBIT" && "$(find "$SCRIPT_DIR/" -maxdepth 1 -iname .parbit -printf x)" == x ]] && NOCASE=1
+}
 
 # True if a file that isn't found may still be there: the nearest folder above it can't
 # be listed completely (no permission, disk error), so its absence proves nothing.
@@ -517,9 +528,9 @@ scan() {
     NEW=() MOD=() DEL=() DROP=() HELD=() MOV_FROM=() MOV_TO=() STALE_R=() BADNAME=()
     UNCH=0 IGNORED=0 EMPTY=0 DATA_BYTES=0
     local -A seen=() newst=()
-    local rec rel size t nocase=0 incomplete=0 keep
+    local rec rel size t k incomplete=0 keep
     load_ignore
-    drive_ignores_case && nocase=1
+    drive_ignores_case
     # a single find for the whole tree (one stat per file would mean two forks
     # per file); "-type f" already leaves out symlinks. Sorted by path.
     while IFS= read -r -d '' rec; do
@@ -527,7 +538,7 @@ scan() {
         if is_ignored "$rel"; then ((IGNORED++)); continue; fi
         ((size)) || { ((EMPTY++)); continue; }
         if [[ "$rel" == *$'\n'* ]]; then BADNAME+=("$rel"); continue; fi
-        seen["$rel"]=1; ((nocase)) && seen["${rel,,}"]=1
+        seen["$rel"]="$rel"; ((NOCASE)) && seen["${rel,,}"]="$rel"
         fmt_state "$size" "$t"
         DATA_BYTES=$(( DATA_BYTES + size ))
         if ! meta_get "$STORE/$rel"; then NEW+=("$rel"); newst["$rel"]="$ST"
@@ -539,10 +550,14 @@ scan() {
     done < <(find "$DATA" -ignore_readdir_race -type f -printf '%s %T@ %P\0' | sort -z -t ' ' -k3)
     wait "$!" || incomplete=1   # find could not read everything
     while IFS= read -r -d '' rel; do
-        [[ -n "${seen["$rel"]+x}" ]] && continue
-        # exFAT, FAT: the same file (and parity folder) after its name changed only in case
-        ((nocase)) && [[ -n "${seen["${rel,,}"]+x}" ]] && continue
-        if [[ -e "$DATA/$rel" || -L "$DATA/$rel" ]]; then DROP+=("$rel")
+        [[ "${seen["$rel"]-}" == "$rel" ]] && continue   # (under a key in lower case there is the name with its real case)
+        if [[ -e "$DATA/$rel" || -L "$DATA/$rel" ]]; then
+            if ((NOCASE)); then   # exFAT, FAT: the same file (and parity folder), whose name changed only in case?
+                k="${seen["${rel,,}"]-}"; [[ -z "$k" ]] || { AS_STORED["$k"]="$rel"; continue; }
+                # (the shell may not know both cases of a letter, but the drive has found the file)
+                [[ -f "$DATA/$rel" && -s "$DATA/$rel" && ! -L "$DATA/$rel" ]] && ! is_ignored "$rel" && continue
+            fi
+            DROP+=("$rel")
         elif ((incomplete)) && out_of_reach "$rel"; then HELD+=("$rel")
         else DEL+=("$rel"); fi
     done < <(list_protected)
@@ -550,7 +565,7 @@ scan() {
     # moves: pair vanished and new files by what they have in common, only when unambiguous.
     # First with the same name (it tells apart equal files in a renamed folder), then under
     # any name, then also moved by a time zone.
-    local pass k
+    local pass
     for pass in same_name any_name any_zone; do
         ((${#DEL[@]} && ${#NEW[@]})) || return 0
         local -A delkey=() dcount=() ncount=() gone=() came=()
@@ -592,14 +607,14 @@ print_list() { # color symbol limit items...
 
 print_held() { # limit
     ((${#HELD[@]})) || return 0
-    warn "${RED}${#HELD[@]} protected file(s) out of reach${N}: their folder can't be read (permissions or disk error), so their parity is kept:"
+    warn "${RED}$(plural ${#HELD[@]} "protected file") out of reach${N}: the folder can't be read (permissions or disk error), and the parity is kept:"
     print_list "$RED" '!' "$1" "${HELD[@]}"
 }
 
 print_plan() { # show what update would do
     local lim=10; ((VERBOSE)) && lim=0
     if (( ${#BADNAME[@]} )); then
-        warn "${YEL}${#BADNAME[@]} file(s) not protected: the name contains a line break${N} (rename to protect):"
+        warn "${YEL}$(plural ${#BADNAME[@]} file) not protected: the name contains a line break${N} (rename to protect):"
         print_list "$YEL" '!' "$lim" "${BADNAME[@]}"
     fi
     print_held "$lim"
@@ -608,14 +623,14 @@ print_plan() { # show what update would do
         ((${#STALE_R[@]})) && say "${YEL}${#STALE_R[@]} files use a different redundancy than ${REDUNDANCY}%${N} — 'update --rebuild' to redo them."
         return 0
     fi
-    ((${#NEW[@]})) && { say "${B}${#NEW[@]} new${N} file(s) to protect:"; print_list "$GRN" + "$lim" "${NEW[@]}"; }
-    ((${#MOD[@]})) && { say "${B}${#MOD[@]} modified${N} file(s) to refresh:"; print_list "$YEL" '~' "$lim" "${MOD[@]}"; }
-    ((${#DEL[@]})) && { say "${B}${#DEL[@]} deleted${N} file(s), parity to remove:"; print_list "$RED" - "$lim" "${DEL[@]}"; }
+    ((${#NEW[@]})) && { say "${B}${#NEW[@]} new${N} $(noun ${#NEW[@]} file) to protect:"; print_list "$GRN" + "$lim" "${NEW[@]}"; }
+    ((${#MOD[@]})) && { say "${B}${#MOD[@]} modified${N} $(noun ${#MOD[@]} file) to refresh:"; print_list "$YEL" '~' "$lim" "${MOD[@]}"; }
+    ((${#DEL[@]})) && { say "${B}${#DEL[@]} deleted${N} $(noun ${#DEL[@]} file), parity to remove:"; print_list "$RED" - "$lim" "${DEL[@]}"; }
     ((${#DROP[@]})) && { say "${B}${#DROP[@]} no longer protected${N} (now ignored, empty or a link), parity to remove:"; print_list "$RED" - "$lim" "${DROP[@]}"; }
     if ((${#MOV_TO[@]})); then
         local mv=() j
         for j in "${!MOV_TO[@]}"; do mv+=("${MOV_FROM[j]}  →  ${MOV_TO[j]}"); done
-        say "${B}${#MOV_TO[@]} moved/renamed${N} file(s), parity follows them (nothing to recompute):"
+        say "${B}${#MOV_TO[@]} moved/renamed${N} $(noun ${#MOV_TO[@]} file), parity follows them (nothing to recompute):"
         print_list "$CYN" '→' "$lim" "${mv[@]}"
     fi
     return 0
@@ -630,11 +645,11 @@ cmd_update() { # [--rebuild]
 
     if ((DRY_RUN)); then
         say "${CYN}Dry run — nothing will be changed.${N}"; print_plan
-        ((rebuild && ${#STALE_R[@]})) && say "${#STALE_R[@]} file(s) would be rebuilt at ${REDUNDANCY}%."
+        ((rebuild && ${#STALE_R[@]})) && say "$(plural ${#STALE_R[@]} file) would be rebuilt at ${REDUNDANCY}%."
         return 0
     fi
     if ((${#BADNAME[@]} && ! IN_MENU)); then
-        warn "${YEL}${#BADNAME[@]} file(s) not protected: the name contains a line break${N} (rename to protect):"
+        warn "${YEL}$(plural ${#BADNAME[@]} file) not protected: the name contains a line break${N} (rename to protect):"
         print_list "$YEL" '!' 10 "${BADNAME[@]}"
     fi
     ((IN_MENU)) || print_held 10
@@ -778,8 +793,8 @@ Run 'parbit.sh update -y' if the deletion was intended."
     ((${#HELD[@]})) && summary+=", ${#HELD[@]} out of reach"
     say "${B}Update:${N} $summary ($((SECONDS - t0))s)."
     if ((${#suspect[@]})); then
-        warn "${YEL}Run 'repair' to fix the damaged file(s) listed above.${N}"
-        notify problem "parbit: ${#suspect[@]} damaged file(s)" "Found during update, repairable with 'parbit.sh repair':
+        warn "${YEL}Run 'repair' to fix the damaged $(noun ${#suspect[@]} file) listed above.${N}"
+        notify problem "parbit: $(plural ${#suspect[@]} "damaged file")" "Found during update, repairable with 'parbit.sh repair':
 $(short_list "${suspect[@]}")"
     fi
     state_set last_update "$(date '+%F %T')"
@@ -787,11 +802,11 @@ $(short_list "${suspect[@]}")"
     [[ -n "$(state_get first_update || true)" ]] || state_set first_update "$(date '+%F %T')"
     verify_overdue && say "${YEL}Reminder:${N} no full verify for $VERIFY_DAYS days. Run 'verify' (or 'repair')."
     if ((${#HELD[@]})); then
-        log "out of reach (folder can't be read), parity kept: ${#HELD[@]} file(s)"
-        notify problem "parbit: ${#HELD[@]} file(s) out of reach" "Their folder can't be read (permissions or disk error); parity was kept.
+        log "out of reach (folder can't be read), parity kept: $(plural ${#HELD[@]} file)"
+        notify problem "parbit: $(plural ${#HELD[@]} file) out of reach" "The folder can't be read (permissions or disk error); parity was kept.
 $(short_list "${HELD[@]}")"
     fi
-    ((errors)) && notify problem "parbit: update errors" "$errors file(s) could not be protected, see $LOG"
+    ((errors)) && notify problem "parbit: update errors" "$(plural $errors file) could not be protected, see $LOG"
     (( errors + ${#HELD[@]} )) && return 2
     ((${#suspect[@]})) && return 1
     (( added + refreshed + removed + moved )) && notify info "parbit: update done" "$summary"
@@ -892,13 +907,13 @@ precheck() { # rels...
     local rel rc blocks list=() i=0
     for rel in "$@"; do
         [[ -f "$DATA/$rel" && -r "$DATA/$rel" ]] && meta_get "$STORE/$rel" || continue
-        (( ! M_ALIAS )) && [[ "${M_NAME:-$rel}" == "$rel" ]] && ! needs_alias "$rel" && list+=("$rel")
+        (( ! M_ALIAS )) && [[ "${M_NAME:-$rel}" == "$rel" && -z "${AS_STORED["$rel"]-}" ]] && ! needs_alias "$rel" && list+=("$rel")
     done
     ((${#list[@]} > 1)) || return 0
     while IFS=: read -r -d '' rc blocks rel; do
         PRE_RC["$rel"]="$rc"; PRE_BLOCKS["$rel"]="$blocks"; progress "$((++i))" "${#list[@]}" "$rel"
-    done < <(export -f run_verify; printf '%s\0' "${list[@]}" | xargs -0 -n1 -P "$JOBS" bash -c '
-        run_verify "$1/$3" "$2"; printf "%s:%s:%s\0" "$CHECK_RC" "$CHECK_BLOCKS" "$3"' _ "$STORE" "$DATA")
+    done < <(export -f run_verify; export NOCASE; printf '%s\0' "${list[@]}" | xargs -0 -n1 -P "$JOBS" bash -c '
+        run_verify "$1/$3" "$2" "$2/$3"; printf "%s:%s:%s\0" "$CHECK_RC" "$CHECK_BLOCKS" "$3"' _ "$STORE" "$DATA")
     clear_progress
 }
 
@@ -950,16 +965,23 @@ not_checked() { # rel why
     warn "${RED}! NOT CHECKED, $2:${N} $1"; log "not checked, $2: $1"; unchecked+=("$1")
 }
 
-NOCASE=0
 cmd_verify() { # mode(0 verify, 1 repair) [paths...]
     local fix="$1"; shift
     local ok=0 repaired=() damaged=() lost=() redone=() bad_parity=() unchecked=() stale=0 missing=0
     local rel d f st old rc why i=0 j t0=$SECONDS bytes=0 targets=() all=() again=()
     CHECKED=() BAD_SECTORS=()
     [[ -d "$STORE" ]] || { say "No parity yet: run 'update' first."; return 0; }
-    drive_ignores_case && NOCASE=1
+    drive_ignores_case
     set_filters "$@"
     mapfile -d '' all < <(list_protected)
+    if ((NOCASE)); then   # call the files as they are called now, if only the case has changed
+        local -A now=()
+        while IFS= read -r -d '' rel; do now["${rel,,}"]="$rel"; done < <(find "$DATA" -type f -printf '%P\0' 2>/dev/null)
+        for j in "${!all[@]}"; do
+            rel="${all[j]}"; f="${now["${rel,,}"]-$rel}"
+            [[ "$f" == "$rel" || ! -e "$DATA/$rel" ]] || { AS_STORED["$f"]="$rel"; all[j]="$f"; }
+        done
+    fi
     for rel in "${all[@]}"; do matches_filter "$rel" && targets+=("$rel"); done
     for j in "${!FILTERS[@]}"; do
         [[ -n "${FILTER_USED[j]-}" ]] || warn "${YEL}No protected file matches:${N} ${FILTERS[j]}"
@@ -1063,13 +1085,13 @@ cmd_verify() { # mode(0 verify, 1 repair) [paths...]
     log "verify: $summary"
 
     extra=''; ((AUTO)) && extra=$'\n'"The versions they replaced are in .parbit-quarantine/"
-    ((${#repaired[@]})) && notify problem "parbit: ${#repaired[@]} file(s) repaired" "$(short_list "${repaired[@]}")$extra"
+    ((${#repaired[@]})) && notify problem "parbit: $(plural ${#repaired[@]} file) repaired" "$(short_list "${repaired[@]}")$extra"
     ((${#redone[@]}))   && notify problem "parbit: parity rebuilt" "$(short_list "${redone[@]}")"
     ((${#damaged[@]} + ${#bad_parity[@]})) &&
-        notify problem "parbit: $((${#damaged[@]} + ${#bad_parity[@]})) damaged file(s)" "Repairable with 'parbit.sh repair':
+        notify problem "parbit: $(plural $((${#damaged[@]} + ${#bad_parity[@]})) "damaged file")" "Repairable with 'parbit.sh repair':
 $(short_list "${damaged[@]}" "${bad_parity[@]}")"
-    ((${#lost[@]}))     && notify problem "parbit: UNRECOVERABLE file(s)" "$(short_list "${lost[@]}")"
-    ((${#unchecked[@]})) && notify problem "parbit: ${#unchecked[@]} file(s) not checked" "No permission, disk error or no space (see 'parbit.sh log'):
+    ((${#lost[@]}))     && notify problem "parbit: $(plural ${#lost[@]} "UNRECOVERABLE file")" "$(short_list "${lost[@]}")"
+    ((${#unchecked[@]})) && notify problem "parbit: $(plural ${#unchecked[@]} file) not checked" "No permission, disk error or no space (see 'parbit.sh log'):
 $(short_list "${unchecked[@]}")"
     (( ${#repaired[@]} + ${#redone[@]} + ${#damaged[@]} + ${#bad_parity[@]} + ${#lost[@]} + ${#unchecked[@]} == 0 )) &&
         notify info "parbit: all files intact" "$(plural "$ok" file) checked"
@@ -1118,7 +1140,7 @@ cmd_status() {
 cmd_reset() {
     [[ -d "$STORE" ]] || { say "Nothing to reset."; return 0; }
     local n; n=$(find "$STORE" -type f -name "$META" | wc -l)
-    warn "This deletes the parity of $n file(s) ($(human "$(dir_bytes "$STORE")")). Your data is not touched."
+    warn "This deletes the parity of $(plural $n file) ($(human "$(dir_bytes "$STORE")")). Your data is not touched."
     if ((! ASSUME_YES)); then
         ((IS_TTY)) || die "refusing to reset without a terminal; use 'reset -y'."
         ask "Delete ALL parity files?" n || { say "Cancelled."; return 0; }

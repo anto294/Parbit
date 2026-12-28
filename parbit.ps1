@@ -224,7 +224,8 @@ function Wait-Key {
     if ($IN_MENU) { [Console]::Write("`n${DIM}Press any key to continue…${RST}"); [void][Console]::ReadKey($true); [Console]::WriteLine() }
 }
 
-function Plural([long]$n, [string]$word) { if ($n -eq 1) { return "1 $word" }; return "$n ${word}s" }
+function Noun([long]$n, [string]$word) { if ($n -eq 1) { return $word }; return "${word}s" }   # word, or words
+function Plural([long]$n, [string]$word) { return "$n $(Noun $n $word)" }                     # n words
 function Clear-Screen { if (-not [Console]::IsOutputRedirected) { [Console]::Write("$([char]27)[H$([char]27)[2J$([char]27)[3J") } }
 
 function Human([long]$n) {
@@ -244,16 +245,18 @@ function Notify([string]$kind, [string]$title, [string]$body) {
     $line = "$title — " + ($body -replace "`n", ' | ')
     if ($CFG.NOTIFY -eq 'off' -or ($CFG.NOTIFY -eq 'problems' -and $kind -eq 'info')) { Log "NOTIFY (not shown): $line"; return }
     Log "NOTIFY: $line"
-    # the balloon lives in a hidden process of its own: showing it must not block
-    # (a key pressed meanwhile would be eaten by the next "Press any key")
+    # the balloon lives in a hidden process of its own: showing it must not block (a key pressed
+    # meanwhile would be eaten by the next "Press any key"). It starts in the system folder, or
+    # for 10 seconds the drive could not be ejected. The texts are passed encoded: they hold file
+    # names, and PowerShell also ends a string at a typographic apostrophe.
     try {
         $icon = 'Information'; if ($kind -eq 'problem') { $icon = 'Warning' }
-        $t = "'" + ($title -replace "'", "''") + "'"; $b = "'" + ($body -replace "'", "''") + "'"
+        $t, $b = foreach ($s in $title, $body) { "[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + [Convert]::ToBase64String($UTF8.GetBytes($s)) + "'))" }
         $code = 'Add-Type -AssemblyName System.Windows.Forms, System.Drawing; ' +
                 '$ni = New-Object Windows.Forms.NotifyIcon; $ni.Icon = [Drawing.SystemIcons]::' + $icon + '; $ni.Visible = $true; ' +
                 '$ni.ShowBalloonTip(10000, ' + $t + ', ' + $b + ', [Windows.Forms.ToolTipIcon]::None); Start-Sleep -Seconds 10; $ni.Dispose()'
         $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))
-        Start-Process -FilePath (Get-Process -Id $PID).Path -WindowStyle Hidden `
+        Start-Process -FilePath (Get-Process -Id $PID).Path -WindowStyle Hidden -WorkingDirectory ([Environment]::SystemDirectory) `
             -ArgumentList '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', $enc
     } catch {}
 }
@@ -416,7 +419,7 @@ function Set-Name([string]$rel) { # -> SET_NAME, the file's name inside its pari
 function Attach([string]$rel) { # throws if par2 can't be given the file
     $f = DPath $rel; $script:ATTACH_REL = $rel; $script:ATTACH_DIRS = @()
     $neutral = Set-Name $rel; $name = $script:SET_NAME
-    if (-not $neutral -and $name -ceq $rel) {
+    if (-not $neutral -and $name -eq $rel) {   # (or only its case has changed)
         $script:P2_BASE = $DATA; $script:P2_TARGET = $f; $script:ATTACH_MODE = 'direct'; return
     }
     $script:P2_BASE = $ALIAS_DIR; $script:P2_TARGET = Join-Path $ALIAS_DIR ($name -replace '/', '\'); $script:ATTACH_MODE = 'alias'
@@ -689,14 +692,14 @@ function Print-List([string]$c, [string]$sym, [int]$lim, $items) {
 
 function Print-BadNames([int]$lim) {
     if ($script:BADNAME.Count) {
-        Warn "${YEL}$($script:BADNAME.Count) file(s) not protected: the name contains a line break${RST} (rename to protect):"
+        Warn "${YEL}$(Plural $script:BADNAME.Count 'file') not protected: the name contains a line break${RST} (rename to protect):"
         Print-List ${YEL} '!' $lim $script:BADNAME
     }
 }
 
 function Print-Held([int]$lim) {
     if ($script:HELD.Count) {
-        Warn "${RED}$($script:HELD.Count) protected file(s) out of reach${RST}: their folder can't be read (permissions or disk error), so their parity is kept:"
+        Warn "${RED}$(Plural $script:HELD.Count 'protected file') out of reach${RST}: the folder can't be read (permissions or disk error), and the parity is kept:"
         Print-List ${RED} '!' $lim $script:HELD
     }
 }
@@ -712,13 +715,13 @@ function Print-Plan {
         if ($script:STALE_R.Count) { Say "${YEL}$($script:STALE_R.Count) files use a different redundancy than $($CFG.REDUNDANCY)%${RST} — 'update --rebuild' to redo them." }
         return
     }
-    if ($script:NEW.Count)  { Say "${BOLD}$($script:NEW.Count) new${RST} file(s) to protect:"; Print-List ${GRN} '+' $lim $script:NEW }
-    if ($script:MOD.Count)  { Say "${BOLD}$($script:MOD.Count) modified${RST} file(s) to refresh:"; Print-List ${YEL} '~' $lim $script:MOD }
-    if ($script:DEL.Count)  { Say "${BOLD}$($script:DEL.Count) deleted${RST} file(s), parity to remove:"; Print-List ${RED} '-' $lim $script:DEL }
+    if ($script:NEW.Count)  { Say "${BOLD}$($script:NEW.Count) new${RST} $(Noun $script:NEW.Count 'file') to protect:"; Print-List ${GRN} '+' $lim $script:NEW }
+    if ($script:MOD.Count)  { Say "${BOLD}$($script:MOD.Count) modified${RST} $(Noun $script:MOD.Count 'file') to refresh:"; Print-List ${YEL} '~' $lim $script:MOD }
+    if ($script:DEL.Count)  { Say "${BOLD}$($script:DEL.Count) deleted${RST} $(Noun $script:DEL.Count 'file'), parity to remove:"; Print-List ${RED} '-' $lim $script:DEL }
     if ($script:DROP.Count) { Say "${BOLD}$($script:DROP.Count) no longer protected${RST} (now ignored, empty or a link), parity to remove:"; Print-List ${RED} '-' $lim $script:DROP }
     if ($script:MOV_TO.Count) {
         $mv = @(); for ($j = 0; $j -lt $script:MOV_TO.Count; $j++) { $mv += "$($script:MOV_FROM[$j])  →  $($script:MOV_TO[$j])" }
-        Say "${BOLD}$($script:MOV_TO.Count) moved/renamed${RST} file(s), parity follows them (nothing to recompute):"
+        Say "${BOLD}$($script:MOV_TO.Count) moved/renamed${RST} $(Noun $script:MOV_TO.Count 'file'), parity follows them (nothing to recompute):"
         Print-List ${CYN} '→' $lim $mv
     }
 }
@@ -731,7 +734,7 @@ function Cmd-Update([bool]$rebuild = $false) {
 
     if ($DRY_RUN) {
         Say "${CYN}Dry run — nothing will be changed.${RST}"; Print-Plan
-        if ($rebuild -and $script:STALE_R.Count) { Say "$($script:STALE_R.Count) file(s) would be rebuilt at $($CFG.REDUNDANCY)%." }
+        if ($rebuild -and $script:STALE_R.Count) { Say "$(Plural $script:STALE_R.Count 'file') would be rebuilt at $($CFG.REDUNDANCY)%." }
         return 0
     }
     if ($script:BADNAME.Count -and -not $IN_MENU) { Print-BadNames 10 }
@@ -880,18 +883,18 @@ function Cmd-Update([bool]$rebuild = $false) {
     if ($script:HELD.Count) { $summary += ", $($script:HELD.Count) out of reach" }
     Say "${BOLD}Update:${RST} $summary ($([int]((Get-Date) - $t0).TotalSeconds)s)."
     if ($suspect.Count) {
-        Warn "${YEL}Run 'repair' to fix the damaged file(s) listed above.${RST}"
-        Notify 'problem' "parbit: $($suspect.Count) damaged file(s)" ("Found during update, repairable with 'parbit.bat repair':`n" + (Short-List $suspect))
+        Warn "${YEL}Run 'repair' to fix the damaged $(Noun $suspect.Count 'file') listed above.${RST}"
+        Notify 'problem' "parbit: $(Plural $suspect.Count 'damaged file')" ("Found during update, repairable with 'parbit.bat repair':`n" + (Short-List $suspect))
     }
     State-Set 'last_update' (Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
     State-Set 'last_update_result' $summary
     if (-not (State-Get 'first_update')) { State-Set 'first_update' (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') }
     if (Verify-Overdue) { Say "${YEL}Reminder:${RST} no full verify for $($script:VERIFY_DAYS) days. Run 'verify' (or 'repair')." }
     if ($script:HELD.Count) {
-        Log "out of reach (folder can't be read), parity kept: $($script:HELD.Count) file(s)"
-        Notify 'problem' "parbit: $($script:HELD.Count) file(s) out of reach" ("Their folder can't be read (permissions or disk error); parity was kept.`n" + (Short-List $script:HELD))
+        Log "out of reach (folder can't be read), parity kept: $(Plural $script:HELD.Count 'file')"
+        Notify 'problem' "parbit: $(Plural $script:HELD.Count 'file') out of reach" ("The folder can't be read (permissions or disk error); parity was kept.`n" + (Short-List $script:HELD))
     }
-    if ($errors) { Notify 'problem' 'parbit: update errors' "$errors file(s) could not be protected, see $LOG" }
+    if ($errors) { Notify 'problem' 'parbit: update errors' "$(Plural $errors 'file') could not be protected, see $LOG" }
     if ($errors + $script:HELD.Count) { return 2 }
     if ($suspect.Count) { return 1 }
     if ($added + $refreshed + $removed + $moved) { Notify 'info' 'parbit: update done' $summary }
@@ -1013,7 +1016,7 @@ function Precheck($rels) {
     $list = New-Object Collections.Generic.Queue[string]
     foreach ($rel in $rels) {
         if (-not [IO.File]::Exists((DPath $rel))) { continue }
-        $m = Meta-Get (SPath $rel); if (-not $m -or $m.Alias -or ($m.Name -and $m.Name -cne $rel)) { continue }
+        $m = Meta-Get (SPath $rel); if (-not $m -or $m.Alias -or ($m.Name -and $m.Name -ne $rel)) { continue }
         $list.Enqueue($rel)
     }
     $total = $list.Count; if ($total -le 1) { return }
@@ -1143,13 +1146,15 @@ function Cmd-Verify([bool]$fix, $paths) {
     $t0 = Get-Date; $i = 0; $CHECKED.Clear(); $BAD_SECTORS.Clear()
     if (-not [IO.Directory]::Exists($STORE)) { Say "No parity yet: run 'update' first."; return 0 }
     Set-Filters $paths
-    $targets = New-List; foreach ($rel in (List-Protected)) { if (Test-Filter $rel) { $targets.Add($rel) } }
+    # call the files as they are called now, if only the case has changed (this also finds the folders that can't be read)
+    $now = @{}; foreach ($fi in (Get-DataFiles)) { $rel = $fi.FullName.Substring($DATA.Length + 1) -replace '\\', '/'; $now[$rel] = $rel }
+    $targets = New-List
+    foreach ($rel in (List-Protected)) { if ($now.ContainsKey($rel)) { $rel = $now[$rel] }; if (Test-Filter $rel) { $targets.Add($rel) } }
     foreach ($p in $script:FILTERS) { if (-not $script:FILTER_USED.ContainsKey($p)) { Warn "${YEL}No protected file matches:${RST} $p" } }
     if (-not $targets.Count) {
         if ($script:FILTERS.Count) { return 3 }
         Say 'No protected files.'; return 0
     }
-    [void](Get-DataFiles)   # finds the folders that can't be read
     Precheck $targets
 
     foreach ($rel in $targets) {
@@ -1186,11 +1191,11 @@ function Cmd-Verify([bool]$fix, $paths) {
 
     $extra = ''; if ($AUTO) { $extra = "`nThe versions they replaced are in .parbit-quarantine\" }
     $bad = New-List; foreach ($rel in $t.damaged) { $bad.Add($rel) }; foreach ($rel in $t.badParity) { $bad.Add($rel) }
-    if ($t.repaired.Count)  { Notify 'problem' "parbit: $($t.repaired.Count) file(s) repaired" ((Short-List $t.repaired) + $extra) }
+    if ($t.repaired.Count)  { Notify 'problem' "parbit: $(Plural $t.repaired.Count 'file') repaired" ((Short-List $t.repaired) + $extra) }
     if ($t.redone.Count)    { Notify 'problem' 'parbit: parity rebuilt' (Short-List $t.redone) }
-    if ($bad.Count)         { Notify 'problem' "parbit: $($bad.Count) damaged file(s)" ("Repairable with 'parbit.bat repair':`n" + (Short-List $bad)) }
-    if ($t.lost.Count)      { Notify 'problem' 'parbit: UNRECOVERABLE file(s)' (Short-List $t.lost) }
-    if ($t.unchecked.Count) { Notify 'problem' "parbit: $($t.unchecked.Count) file(s) not checked" ("In use, no permission, disk error or no space (see 'parbit.bat log'):`n" + (Short-List $t.unchecked)) }
+    if ($bad.Count)         { Notify 'problem' "parbit: $(Plural $bad.Count 'damaged file')" ("Repairable with 'parbit.bat repair':`n" + (Short-List $bad)) }
+    if ($t.lost.Count)      { Notify 'problem' "parbit: $(Plural $t.lost.Count 'UNRECOVERABLE file')" (Short-List $t.lost) }
+    if ($t.unchecked.Count) { Notify 'problem' "parbit: $(Plural $t.unchecked.Count 'file') not checked" ("In use, no permission, disk error or no space (see 'parbit.bat log'):`n" + (Short-List $t.unchecked)) }
     if ($t.repaired.Count + $t.redone.Count + $bad.Count + $t.lost.Count + $t.unchecked.Count -eq 0) { Notify 'info' 'parbit: all files intact' "$(Plural $t.ok 'file') checked" }
 
     if ($t.lost.Count + $t.unchecked.Count) { return 2 }
@@ -1240,7 +1245,7 @@ function Cmd-Status {
 function Cmd-Reset {
     if (-not [IO.Directory]::Exists($STORE)) { Say 'Nothing to reset.'; return 0 }
     $n = @([IO.Directory]::EnumerateFiles($STORE, $META, 'AllDirectories')).Count
-    Warn "This deletes the parity of $n file(s) ($(Human (Dir-Bytes $STORE))). Your data is not touched."
+    Warn "This deletes the parity of $(Plural $n 'file') ($(Human (Dir-Bytes $STORE))). Your data is not touched."
     if (-not $ASSUME_YES) {
         if (-not $IS_TTY) { Die "refusing to reset without a terminal; use 'reset -y'." }
         if (-not (Ask 'Delete ALL parity files?' 'n')) { Say 'Cancelled.'; return 0 }

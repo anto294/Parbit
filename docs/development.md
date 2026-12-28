@@ -32,6 +32,8 @@ sector unreadable), Python (to use the menu), user namespaces (for a full, read-
 case-insensitive drive). They pass with par2 0.8.1 (Debian, Ubuntu), 2.0 and 2.1, and with
 bash 4.4 and later. To try another par2, put it first in `PATH`.
 
+To run the Windows tests on exFAT, point `TEMP` and `TMP` to a folder on such a drive first.
+
 ```
 powershell -ExecutionPolicy Bypass -File tests.ps1            # Windows
 powershell -ExecutionPolicy Bypass -File tests.ps1 rename

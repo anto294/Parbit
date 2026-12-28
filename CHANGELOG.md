@@ -13,8 +13,12 @@ A full review of both versions, with every defect reproduced before fixing it.
   scheduled run. A file that changed during the check or the repair is now left alone.
 - Files in a folder that can't be read (permissions, disk error) counted as deleted, and
   `update` removed their parity.
-- Linux, exFAT and FAT drives: changing only the case of a name (`Foto` → `foto`) removed
-  the parity of the file, or of everything in the folder.
+- exFAT and FAT drives: on Linux, changing only the case of a name (`Foto` → `foto`) removed
+  the parity of the file, or of everything in the folder. On both systems, checking a file
+  that had been moved could undo such a change.
+- **Windows: a file name could be run as a command.** Notifications passed file names to
+  PowerShell in a way that a typographic apostrophe (`Don’t stop.mp3`) could break, and a
+  specially made name could exploit.
 - Damage could end up in new parity when the files had been copied to a drive with coarser
   timestamps (NTFS, exFAT, FAT), or moved and shifted by a time zone between two updates.
 - On a full disk, `.parbit.state` and `.parbit.conf` could be emptied.
@@ -35,10 +39,14 @@ A full review of both versions, with every defect reproduced before fixing it.
   damaged. It is now `NOT CHECKED`, with the reason.
 - Windows: a file with brackets in its name (`photo[1].jpg`) could not be repaired if there
   was one without them (`photo1.jpg`) next to it.
+- Windows: for 10 seconds after a notification the Parbit folder was in use, so an external
+  drive could not be ejected.
 - Windows: hidden `.parbit*` files stopped every run with an error; a problem with one file
   no longer stops the check of the others.
 
 ### New
+- On exFAT and FAT drives, Linux reads the files from the drive when it checks them, even if
+  they are still in memory because they were just copied.
 - **`verify` checks the parity too.** Damaged recovery data is reported, and `repair`
   rebuilds it. Parity that can't be used at all is replaced as well, with a warning.
 - Scheduled runs always keep what a repair replaces in `.parbit-quarantine/`, because

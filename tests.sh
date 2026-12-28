@@ -389,7 +389,7 @@ t_unreadable_folder() { # what can't be seen is not deleted
     mkdir parbit/ok parbit/bad; for i in 1 2 3 4 5 6; do rnd parbit/ok/$i 1000; done; rnd parbit/bad/x 1000; rnd parbit/bad/y 1000
     pb update >/dev/null; rm parbit/ok/1; chmod 000 parbit/bad
     local out rc; out="$(pb update)"; rc=$?
-    check "update rc 2" [ $rc -eq 2 ]; check "says so" has "$out" "2 protected file(s) out of reach"
+    check "update rc 2" [ $rc -eq 2 ]; check "says so" has "$out" "2 protected files out of reach"
     check "parity kept" [ -f .parbit/bad/x/.parbit-meta ]; check "deleted file's parity removed" [ ! -e .parbit/ok/1 ]
     out="$(pb verify)"; rc=$?; check "verify rc 2" [ $rc -eq 2 ]; check "verify says so" has "$out" "2 not checked"
     chmod 755 parbit/bad; out="$(pb update)"; check "fine again" has "$out" "0 new, 0 refreshed, 0 removed, 0 errors"
@@ -555,7 +555,8 @@ t_moved_equal_files() { # same size and time: the name tells them apart
 
 t_moved_and_time_zone() { # renamed on a computer in another time zone, and damaged meanwhile
     setup moved_and_time_zone
-    rnd parbit/a.bin 50000; rnd parbit/b.bin 50000; rnd parbit/c.bin 20000; cp parbit/a.bin ref; pb update >/dev/null
+    # (different sizes: two files written one after the other can get the same time)
+    rnd parbit/a.bin 50000; rnd parbit/b.bin 40000; rnd parbit/c.bin 20000; cp parbit/a.bin ref; pb update >/dev/null
     local t n; rot parbit/a.bin 9000; mkdir parbit/new; mv parbit/a.bin parbit/new/x.bin; mv parbit/b.bin parbit/new/y.bin
     t="$(mtime parbit/c.bin)"; rnd parbit/new/z.bin 20000; touch -m -d "@$t" parbit/new/z.bin; rm parbit/c.bin   # another file, with the size and time of c.bin
     for n in x y z; do t="$(mtime parbit/new/$n.bin)"; touch -m -d "@$(( ${t%.*} - 32400 )).${t#*.}" parbit/new/$n.bin; done
@@ -582,17 +583,24 @@ t_case_rename() { # exFAT, FAT: a new case in a name is still the same file
     setup case_rename
     cat >inside.sh <<'EOF'
 mount -t tmpfs -o casefold tmpfs mnt 2>/dev/null && mkdir mnt/p && chattr +F mnt/p 2>/dev/null || { echo "no case-insensitive tmpfs"; exit 9; }
-cd mnt/p; cp "$1/parbit.sh" .; mkdir -p parbit/Foto; for i in 1 2 3; do head -c 20000 /dev/urandom >parbit/Foto/IMG$i.JPG; done
-./parbit.sh update; mv parbit/Foto parbit/tmp; mv parbit/tmp parbit/foto; mv parbit/foto/IMG1.JPG parbit/x; mv parbit/x parbit/foto/img1.jpg
+cd mnt/p; cp "$1/parbit.sh" .; mkdir -p parbit/Foto; for i in 1 2 3 È; do head -c 2000$i /dev/urandom >parbit/Foto/IMG$i.JPG 2>/dev/null || head -c 9000 /dev/urandom >parbit/Foto/IMG$i.JPG; done
+./parbit.sh update; mv parbit/Foto parbit/tmp; mv parbit/tmp parbit/foto; mv parbit/foto/IMG1.JPG parbit/x; mv parbit/x parbit/foto/img1.jpg; mv parbit/foto/IMGÈ.JPG parbit/x; mv parbit/x parbit/foto/imgè.JPG
 echo ---; ./parbit.sh update; ./parbit.sh verify; ./parbit.sh verify parbit/foto/img1.jpg; echo "sets: $(find .parbit -name .parbit-meta | wc -l)"
+# moved, then a new case; without hard links the check renames the file, and must give it back its present name
+mkdir nolinks; printf '#!/bin/sh\nexit 1\n' >nolinks/ln; chmod +x nolinks/ln; mv parbit/foto/IMG3.JPG parbit/moved.jpg; ./parbit.sh update; mv parbit/moved.jpg parbit/x; mv parbit/x parbit/MOVED.jpg
+PATH="$PWD/nolinks:$PATH" ./parbit.sh verify; echo "names: $(ls parbit | tr '\n' ' ')"
+# lower case to upper case, and then deleted: nothing must be left behind
+sets() { find .parbit -name .parbit-meta | wc -l; }; before=$(sets); mkdir parbit/basso; head -c 5000 /dev/urandom >parbit/basso/x.bin; ./parbit.sh update
+mv parbit/basso parbit/x; mv parbit/x parbit/BASSO; ./parbit.sh update; with=$(sets); rm parbit/BASSO/x.bin; ./parbit.sh update; echo "upper case: $((with - before)) $(($(sets) - before))"
 echo '*.JPG' >.parbitignore; ./parbit.sh update; echo "after ignoring *.JPG: $(find .parbit -name .parbit-meta | wc -l)"
 EOF
     mkdir mnt; local out rc; out="$(unshare -rm bash inside.sh "$T" 2>&1 </dev/null)"; rc=$?
     ((rc)) && skip "no user namespaces or case-insensitive tmpfs"
     out="${out#*---}"
-    check "nothing removed" has "$out" "0 new, 0 refreshed, 0 removed, 0 errors"; check "all still protected" has "$out" "sets: 3"
-    check "all intact" has "$out" "Checked 3 files"; check "found by its new name" has "$out" "Checked 1 file "
-    check "ignore list applied" has "$out" "after ignoring *.JPG: 1"
+    check "nothing removed" has "$out" "0 new, 0 refreshed, 0 removed, 0 errors"; check "all still protected" has "$out" "sets: 4"
+    check "all intact" has "$out" "Checked 4 files"; check "the new case stays" has "$out" "names: MOVED.jpg foto "
+    check "kept, then removed with the file" has "$out" "upper case: 1 0"; check "found by its new name" has "$out" "Checked 1 file "
+    check "ignore list applied" has "$out" "after ignoring *.JPG: 2"
 }
 
 t_readonly_drive() {
