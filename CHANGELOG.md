@@ -1,8 +1,10 @@
 # Changelog
 
-## 2.2 — unreleased
+## 2.2 — 2026-12-28
 
 A full review of both versions, with every defect reproduced before fixing it.
+**Updating is recommended: some of these defects could lose data.** Just replace Parbit's
+files with the new ones: your parity, settings and schedule stay as they are.
 
 ### Fixed: cases where data or parity could be lost
 - **An interrupted repair could destroy the file.** Ctrl+C, a power cut or an unplugged
@@ -46,8 +48,6 @@ A full review of both versions, with every defect reproduced before fixing it.
   no longer stops the check of the others.
 
 ### New
-- An exFAT drive used on both systems is no longer checked in full by `update` each time it
-  changes computer, because Windows and Linux store its times with a different precision.
 - On exFAT and FAT drives, Linux reads the files from the drive when it checks them, even if
   they are still in memory because they were just copied.
 - **`verify` checks the parity too.** Damaged recovery data is reported, and `repair`
@@ -61,6 +61,9 @@ A full review of both versions, with every defect reproduced before fixing it.
 - Unknown options and unexpected arguments are refused, and `verify` with a path that
   matches nothing returns 3 instead of 0.
 - `-q` also shows repairable damage and what was repaired.
+- On an exFAT or FAT drive used with both systems, two times that differ only because
+  Windows and Linux store them with a different precision count as the same time, so
+  `update` doesn't read those files again.
 - If all protected files are gone, `update` always asks before removing their parity, even
   with fewer than 5 files.
 - Ignore list: parentheses are ordinary characters, so `*(1).jpg` works on Linux too. Both
