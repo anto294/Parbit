@@ -56,6 +56,8 @@ function Same([string]$a, [string]$b) {
     for ($i = 0; $i -lt $x.Length; $i++) { if ($x[$i] -ne $y[$i]) { return $false } }
     return $true
 }
+# the parity file with the recovery blocks of a protected file
+function Vol([string]$rel) { return @(Get-ChildItem -LiteralPath (Full ".parbit\$rel") -Filter 'data.vol*' -Force)[0].FullName.Substring((Get-Location).Path.Length + 1) }
 function Check([string]$desc, [bool]$cond) { if (-not $cond) { $script:CUR += "    FAIL: $desc" } }
 function Has([string]$out, [string]$text) { return $out.Contains($text) }
 
@@ -234,7 +236,7 @@ Run-Test 'log_rotation' {
     Rnd 'parbit\a' 1000
     [IO.File]::WriteAllText((Full '.parbit.log'), ('x' * 1100000))
     Pb update | Out-Null
-    Check 'rotated' (Test-Path '.parbit.log.1'); Check 'new log small' ((Get-Item '.parbit.log').Length -lt 10000)
+    Check 'rotated' (Test-Path '.parbit.log.1'); Check 'new log small' ((Get-Item '.parbit.log' -Force).Length -lt 10000)
     $o = Pb log 5; Check 'shows recent entries' (Has $o 'protected: a')
 }
 
@@ -243,6 +245,183 @@ Run-Test 'config_validation' {
     Pb config REDUNDANCY 0 | Out-Null; Check 'invalid rejected' ($RC -eq 3)
     Pb config JOBS 65 | Out-Null; Check 'JOBS max 64' ($RC -eq 3)
     Pb config jobs 8 | Out-Null; Check 'saved' ([bool]((Get-Content '.parbit.conf') -match '^JOBS=8'))
+}
+
+Run-Test 'hidden_files' { # someone hid the .parbit* files
+    Setup 'hidden_files'
+    Rnd 'parbit\a.bin' 1000; Pb config NOTIFY off | Out-Null; Pb update | Out-Null
+    foreach ($n in '.parbit.log', '.parbit.state', '.parbit.conf', '.parbit\a.bin\.parbit-meta') { [IO.File]::SetAttributes((Full $n), 'Hidden') }
+    (Get-Item 'parbit\a.bin').LastWriteTime = (Get-Date).AddMinutes(1)
+    $o = Pb update; Check 'update works' ($RC -eq 0); Check 're-dated' (Has $o '1 re-dated')
+    Pb config NOTIFY all | Out-Null; Check 'config works' ($RC -eq 0)
+}
+
+Run-Test 'moved_keeps_attributes' { # checking a moved file goes through a hard link
+    Setup 'moved_keeps_attributes'
+    Rnd 'parbit\a.bin' 100000; Copy-Item 'parbit\a.bin' 'ref'; Pb update | Out-Null
+    Move-Item 'parbit\a.bin' 'parbit\b.bin'; Pb update | Out-Null
+    (Get-Item 'parbit\b.bin').IsReadOnly = $true
+    $o = Pb verify; Check 'intact' (Has $o '1 intact'); Check 'still read-only' ((Get-Item 'parbit\b.bin').IsReadOnly)
+    (Get-Item 'parbit\b.bin').IsReadOnly = $false; Rot 'parbit\b.bin' 500; (Get-Item 'parbit\b.bin').IsReadOnly = $true
+    Pb repair | Out-Null; Check 'repaired' (Same 'parbit\b.bin' 'ref'); Check 'read-only after the repair' ((Get-Item 'parbit\b.bin').IsReadOnly)
+    (Get-Item 'parbit\b.bin').IsReadOnly = $false
+}
+
+Run-Test 'brackets_in_names' { # PowerShell takes "foto[1].jpg" for a pattern that means "foto1.jpg"
+    Setup 'brackets_in_names'
+    foreach ($n in 'foto[1].jpg', 'foto1.jpg', 'a[b].bin', 'ab.bin') { Rnd "parbit\$n" 50000 }
+    [IO.File]::Copy((Full 'parbit\foto[1].jpg'), (Full 'ref1')); [IO.File]::Copy((Full 'parbit\a[b].bin'), (Full 'ref2')); Pb update | Out-Null
+    Rot 'parbit\foto[1].jpg' 9000; $o = Pb repair; Check 'repaired' (Same 'parbit\foto[1].jpg' 'ref1'); Check 'rc 0' ($RC -eq 0)
+    [void][IO.Directory]::CreateDirectory((Full 'parbit\new [x]')); [IO.File]::Move((Full 'parbit\a[b].bin'), (Full 'parbit\new [x]\a[b].bin')); Pb update | Out-Null
+    $o = Pb verify; Check 'moved, and intact' (Has $o '4 intact')
+    Rot 'parbit\new [x]\a[b].bin' 9000; Pb repair | Out-Null; Check 'moved, and repaired' (Same 'parbit\new [x]\a[b].bin' 'ref2')
+}
+
+Run-Test 'odd_paths' { # paths after --, and accented names
+    Setup 'odd_paths'
+    Rnd 'parbit\-n' 1000; Rnd ('parbit\citt' + [char]0xE0 + '\perch' + [char]0xE9 + ' no.bin') 20000; Pb update | Out-Null
+    $o = Pb verify '--' 'parbit\-n'; Check 'a name that starts with a dash' (Has $o '1 intact')
+    $o = Pb verify ('parbit\citt' + [char]0xE0); Check 'accented folder by path' (Has $o '1 intact')
+}
+
+Run-Test 'old_name_blocked' { # the folder a file came from is now a file
+    Setup 'old_name_blocked'
+    Rnd 'parbit\x\a.bin' 50000; Pb update | Out-Null
+    Move-Item 'parbit\x\a.bin' 'parbit\b.bin'; Remove-Item 'parbit\x'; Rnd 'parbit\x' 500; Pb update | Out-Null
+    $o = Pb verify; Check 'both intact' (Has $o '2 intact')
+}
+
+Run-Test 'moved_equal_files' { # same size and time: the name tells them apart
+    Setup 'moved_equal_files'
+    1..3 | ForEach-Object { Rnd "parbit\old\$_.wav" 30000; [IO.File]::SetLastWriteTimeUtc((Full "parbit\old\$_.wav"), [datetime]'2020-01-01') }
+    Pb update | Out-Null; Move-Item 'parbit\old' 'parbit\new'
+    $o = Pb update; Check 'all three moved' (Has $o '0 new, 0 refreshed, 0 removed, 0 errors, 3 moved')
+}
+
+Run-Test 'moved_and_time_zone' { # renamed on a computer in another time zone, and damaged meanwhile
+    Setup 'moved_and_time_zone'
+    Rnd 'parbit\a.bin' 50000; Rnd 'parbit\b.bin' 50000; Copy-Item 'parbit\a.bin' 'ref'; Pb update | Out-Null
+    Rot 'parbit\a.bin' 9000; [void][IO.Directory]::CreateDirectory((Full 'parbit\new')); Move-Item 'parbit\a.bin' 'parbit\new\x.bin'; Move-Item 'parbit\b.bin' 'parbit\new\y.bin'
+    foreach ($n in 'parbit\new\x.bin', 'parbit\new\y.bin') { [IO.File]::SetLastWriteTimeUtc((Full $n), [IO.File]::GetLastWriteTimeUtc((Full $n)).AddHours(-9)) }
+    $o = Pb update; Check 'moved, not new; the damage is seen' (Has $o '0 new, 0 refreshed, 0 removed, 0 errors, 2 moved, 1 re-dated, 1 damaged')
+    Pb repair | Out-Null; Check 'repaired with the old parity' (Same 'parbit\new\x.bin' 'ref')
+}
+
+Run-Test 'case_rename' { # a new case in a name is still the same file (on a drive that ignores case)
+    Setup 'case_rename'
+    Rnd 'parbit\Foto\IMG1.JPG' 20000; Rnd 'parbit\Foto\IMG2.JPG' 20000; Pb update | Out-Null
+    if (-not (Test-Path 'PARBIT\foto\img1.jpg')) { return }
+    Rename-Item 'parbit\Foto' 'tmp'; Rename-Item 'parbit\tmp' 'foto'
+    $o = Pb update; Check 'nothing removed' (Has $o '0 new, 0 refreshed, 0 removed, 0 errors'); $o = Pb verify; Check 'intact' (Has $o '2 intact')
+}
+
+Run-Test 'other_file_system' { # copied to a drive with coarser times: damage must not become "correct" parity
+    Setup 'other_file_system'
+    $day = (New-Object DateTime 2024, 5, 6, 7, 8, 1, ([DateTimeKind]::Utc))
+    $set = @{ exfat = 1234567; fat = 1234567; edit = 1234567 }
+    foreach ($n in $set.Keys) { Rnd "parbit\$n.bin" 50000; Copy-Item "parbit\$n.bin" "ref.$n"; [IO.File]::SetLastWriteTimeUtc((Full "parbit\$n.bin"), $day.AddTicks($set[$n])) }
+    Pb update | Out-Null; foreach ($n in $set.Keys) { Rot "parbit\$n.bin" 9000 }
+    [IO.File]::SetLastWriteTimeUtc((Full 'parbit\exfat.bin'), $day.AddHours(2).AddTicks(1200000))   # 10 ms, and two hours of time zone
+    [IO.File]::SetLastWriteTimeUtc((Full 'parbit\fat.bin'), $day.AddSeconds(1))                     # 2 s, rounded up
+    [IO.File]::SetLastWriteTimeUtc((Full 'parbit\edit.bin'), $day.AddSeconds(103).AddTicks(5000000))  # a real edit
+    $o = Pb update; Check 'one edit, two damaged' (Has $o '1 refreshed, 0 removed, 0 errors, 2 damaged')
+    Pb repair | Out-Null; Check 'exfat repaired' (Same 'parbit\exfat.bin' 'ref.exfat'); Check 'fat repaired' (Same 'parbit\fat.bin' 'ref.fat')
+}
+
+Run-Test 'parity_damaged' { # the parity can rot too
+    Setup 'parity_damaged'
+    Rnd 'parbit\a.bin' 100000; Copy-Item 'parbit\a.bin' 'ref'; Pb update | Out-Null
+    Rot (Vol 'a.bin') 3000 64
+    $o = Pb verify; Check 'verify rc 1' ($RC -eq 1); Check 'reported' (Has $o 'PARITY DAMAGED (the file is intact): a.bin')
+    Pb config JOBS 4 | Out-Null; Rnd 'parbit\b.bin' 1000; Pb update | Out-Null
+    $o = Pb verify; Check 'also with JOBS' (Has $o '1 with damaged parity')
+    $o = Pb repair; Check 'rebuilt, rc 0' ($RC -eq 0); Check 'says so' (Has $o 'PARITY REBUILT: a.bin')
+    $o = Pb verify; Check 'clean' ((Has $o '2 intact') -and -not (Has $o 'parity'))
+    Rot 'parbit\a.bin' 100; Pb repair | Out-Null; Check 'the new parity works' (Same 'parbit\a.bin' 'ref')
+}
+
+Run-Test 'parity_unusable' { # e.g. empty files after a power cut
+    Setup 'parity_unusable'
+    Rnd 'parbit\a.bin' 100000; Pb update | Out-Null
+    [IO.File]::WriteAllBytes((Full (Vol 'a.bin')), (New-Object byte[] 0)); [IO.File]::WriteAllBytes((Full '.parbit\a.bin\data.par2'), (New-Object byte[] 0))
+    $o = Pb verify; Check 'verify rc 1' ($RC -eq 1); Check 'reported' (Has $o 'PARITY UNUSABLE')
+    Pb repair | Out-Null; Check 'rebuilt, rc 0' ($RC -eq 0); $o = Pb verify; Check 'protected again' (Has $o '1 intact')
+    Remove-Item '.parbit\a.bin\data.par2'; Copy-Item 'parbit\a.bin' 'ref'; Rot 'parbit\a.bin' 100
+    Pb repair | Out-Null; Check 'repaired without the index file' (Same 'parbit\a.bin' 'ref')
+}
+
+Run-Test 'file_in_use' { # held by another program: not checked, which is not "damaged"
+    Setup 'file_in_use'
+    Rnd 'parbit\a.bin' 50000; Rnd 'parbit\b.bin' 50000; Pb update | Out-Null
+    $h = [IO.File]::Open((Full 'parbit\a.bin'), 'Open', 'ReadWrite', 'None')
+    try { $o = Pb repair } finally { $h.Dispose() }
+    Check 'rc 2' ($RC -eq 2); Check 'said so' (Has $o 'NOT CHECKED'); Check 'the other is checked, none damaged' (Has $o '1 intact, 0 repaired, 0 damaged, 0 unrecoverable, 1 not checked')
+}
+
+Run-Test 'interrupted_repair' { # stopped while writing the repaired file: not an edit, and repair can finish
+    Setup 'interrupted_repair'
+    Rnd 'parbit\a.bin' 300000; Copy-Item 'parbit\a.bin' 'ref'; Pb update | Out-Null
+    $secs = ((Get-Content '.parbit\a.bin\.parbit-meta')[0] -split ' ')[1]
+    Rot 'parbit\a.bin' 250000; [IO.File]::SetLastWriteTimeUtc((Full 'parbit\a.bin'), [datetime]::UtcNow)
+    [IO.File]::WriteAllBytes((Full '.parbit.repairing'), [Text.Encoding]::UTF8.GetBytes("a.bin`0$secs`0444`0"))
+    $o = Pb update; Check 'read-only again' ((Get-Item 'parbit\a.bin').IsReadOnly); Check 'reported' (Has $o 'was interrupted'); Check 'not taken for an edit' (Has $o '0 new, 0 refreshed')
+    Pb repair | Out-Null; Check 'finished' (Same 'parbit\a.bin' 'ref'); Check 'marker removed' (-not (Test-Path '.parbit.repairing'))
+    (Get-Item 'parbit\a.bin').IsReadOnly = $false
+    # but a file edited since then is left alone
+    Rnd 'parbit\a.bin' 300000; Copy-Item 'parbit\a.bin' 'new'
+    [IO.File]::WriteAllBytes((Full '.parbit.repairing'), [Text.Encoding]::UTF8.GetBytes("a.bin`0$secs`0`0"))
+    [IO.File]::SetLastWriteTimeUtc((Full '.parbit.repairing'), [datetime]::UtcNow.AddHours(-1))
+    $o = Pb update; Check 'an edit is an edit' (Has $o 'refreshed: a.bin'); Pb repair | Out-Null; Check 'left as it is' (Same 'parbit\a.bin' 'new')
+}
+
+Run-Test 'auto' { # scheduled runs: protect, repair, and always keep what a repair replaces
+    Setup 'auto'
+    Rnd 'parbit\a.bin' 100000; Copy-Item 'parbit\a.bin' 'ref'; Pb update | Out-Null
+    Rot 'parbit\a.bin' 500; Copy-Item 'parbit\a.bin' 'before'; Rnd 'parbit\c.bin' 1000
+    $o = Pb --batch auto; Check 'rc 0' ($RC -eq 0); Check 'new file protected' (Has $o 'protected: c.bin'); Check 'repaired' (Same 'parbit\a.bin' 'ref')
+    $q = @(Get-ChildItem '.parbit-quarantine' -Recurse -Filter 'a.bin.damaged' -ErrorAction SilentlyContinue)
+    Check 'replaced version kept' ($q.Count -eq 1); if ($q.Count) { Check 'it is the damaged one' (Same $q[0].FullName.Substring((Get-Location).Path.Length + 1) 'before') }
+    Rot 'parbit\a.bin' 500; $f = Full 'parbit\a.bin'; [IO.File]::SetLastWriteTimeUtc($f, [IO.File]::GetLastWriteTimeUtc($f).AddHours(2))
+    Pb auto | Out-Null; Check 'damage found by update and then repaired: rc 0' ($RC -eq 0)
+    Pb config AUTO_REPAIR no | Out-Null; Rot 'parbit\a.bin' 500; Pb auto | Out-Null; Check 'AUTO_REPAIR=no only reports: rc 1' ($RC -eq 1)
+}
+
+Run-Test 'guard_all_gone' { # an empty parbit\ is a missing drive, even with few files
+    Setup 'guard_all_gone'
+    Rnd 'parbit\a.bin' 1000; Rnd 'parbit\b.bin' 1000; Pb update | Out-Null; Remove-Item 'parbit\a.bin', 'parbit\b.bin'
+    $o = Pb update; Check 'asks' (Has $o 'missing from'); Check 'parity kept' (Test-Path '.parbit\a.bin\.parbit-meta')
+}
+
+Run-Test 'quiet' {
+    Setup 'quiet'
+    Rnd 'parbit\a.bin' 100000; Pb update | Out-Null
+    $o = Pb -q verify; Check 'silent when all is well' ($o.Trim() -eq '')
+    Rot 'parbit\a.bin' 500; $o = Pb -q verify; Check 'damage is shown' (Has $o 'DAMAGED (repairable): a.bin')
+    $o = Pb -q repair; Check 'so is a repair' (Has $o 'REPAIRED: a.bin')
+}
+
+Run-Test 'arguments' {
+    Setup 'arguments'
+    Rnd 'parbit\a.bin' 100000; Pb update | Out-Null; Rot 'parbit\a.bin' 500; Copy-Item 'parbit\a.bin' 'damaged'
+    foreach ($c in '-n repair', '-n auto', '-n reset -y', 'update --rebiuld', 'update parbit', 'status now', '--foo', 'nonsense', 'reset all', 'verify parbit\nothing') {
+        $words = $c -split ' '; Pb @words | Out-Null; Check "'$c' refused (rc $RC)" ($RC -eq 3)
+    }
+    Check 'nothing repaired' (Same 'parbit\a.bin' 'damaged')
+    $o = Pb -n; Check '-n alone is a dry run' (Has $o 'Dry run')
+    $env:PARBIT_REDUNDANCY = '77'; Pb config NOTIFY off | Out-Null; $env:PARBIT_REDUNDANCY = $null
+    Check 'PARBIT_REDUNDANCY is not saved' ([bool]((Get-Content '.parbit.conf') -match '^REDUNDANCY=20 '))
+    $h = [IO.File]::Open((Full '.parbit.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    try { $o = Pb -y config REDUNDANCY 40 } finally { $h.Dispose() }
+    Check "a rebuild from 'config' waits for the lock" (Has $o 'another instance')
+}
+
+Run-Test 'ignore_patterns' { # the same as bash reads them
+    Setup 'ignore_patterns'
+    foreach ($n in 'foto(1).jpg', 'foto.jpg', 'a.tmp', 'cache\x', 'b1', 'b2', 'b3', '[x', 'sub\deep\k.iso', 'sub\k.iso', 'other\sub\k.iso') { Rnd "parbit\$n" 1000 }
+    [IO.File]::WriteAllText((Full '.parbitignore'), "*(1).jpg`r`n*.tmp`r`ncache/`r`nb[!23]`r`n[x`r`n[z-a]`r`nsub/*.iso`r`n")
+    Pb update | Out-Null; Check 'rc 0' ($RC -eq 0)
+    $left = @(Get-ChildItem '.parbit' -Recurse -Force -Filter '.parbit-meta' | ForEach-Object { $_.Directory.Name } | Sort-Object) -join ' '
+    Check "protects only the rest ($left)" ($left -eq 'b2 b3 foto.jpg k.iso')
 }
 
 # parity made by parbit.sh on Linux (tests\fixture-linux): includes a file in a

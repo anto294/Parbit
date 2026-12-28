@@ -13,7 +13,7 @@ photo that won't open.
 **Website:** [drsprojects.app/parbit](https://drsprojects.app/parbit/) · **Docs:** [docs.drsprojects.app/parbit](https://docs.drsprojects.app/parbit/)
 
 ```
-parbit 2.1  /media/archive
+parbit 2.2  /media/archive
   1520 files protected (212.4GB), redundancy 20%
   Pending: 3 new, 1 modified, 0 deleted, 0 moved
   Last verify: 2026-05-02 10:14:03 (208 days ago) — time for a verify
@@ -39,6 +39,8 @@ next to your files and checks them when you ask, or on a schedule.
 - **Smart about changes.** Edited files get new parity. Moved and renamed files keep
   theirs, with nothing recomputed. A timestamp shifted by a time-zone change is told
   apart from real damage.
+- **Bad sectors too.** When the drive can't read part of a file, Parbit rebuilds that part
+  from the recovery data. The recovery data itself is checked as well.
 - **Safe by design.** File contents are only ever written to repair them. Parity is
   built aside and swapped in, interrupted runs are recovered, and if half your files
   vanish at once (drive not mounted?) Parbit asks before dropping their parity.
@@ -108,4 +110,4 @@ anything irreplaceable: Parbit makes sure that what you back up is still intact.
 
 MIT, see [LICENSE](LICENSE). The bundled `bin/par2.exe` is
 [par2cmdline](https://github.com/Parchive/par2cmdline) under GPL-2.0
-([details](bin/README.txt)); its source code is attached to every release.
+([details](bin/README.txt)); its source code is attached to every Windows release.

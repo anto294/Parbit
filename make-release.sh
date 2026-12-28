@@ -13,6 +13,8 @@ cd "$(dirname "$0")"
 v="$(sed -n 's/^VERSION="\(.*\)"$/\1/p' parbit.sh)"
 pv="$(tr -d '\r' <parbit.ps1 | sed -n "s/^\$VERSION *= *'\(.*\)'\$/\1/p")"
 [[ "$v" == "$pv" ]] || { echo "version mismatch: parbit.sh $v, parbit.ps1 $pv"; exit 1; }
+changes="$(sed -n "/^## ${v//./\\.} /,/^## /p" CHANGELOG.md)"   # this version's section, with its title
+[[ -n "$changes" && "${changes%%$'\n'*}" != *unreleased* ]] || { echo "CHANGELOG.md: give version $v a section with a date"; exit 1; }
 [[ -z "$(git status --porcelain)" ]] || { echo "commit your changes first"; exit 1; }
 ./tests.sh >/dev/null || { echo "tests failed: run ./tests.sh"; exit 1; }
 
@@ -47,7 +49,7 @@ rm -rf dist/linux dist/windows
 (cd dist && sha256sum Parbit-"$v"-linux.tar.gz Parbit-"$v"-windows.zip par2cmdline-2.0.0-source.tar.gz >SHA256SUMS)
 
 # release notes: intro + this version's CHANGELOG section
-changes="$(sed -n "/^## $v /,/^## /p" CHANGELOG.md | sed '1d;$d' | sed 's/^### /### /')"
+changes="$(sed '1d;$d' <<<"$changes")"
 cat >dist/notes-linux.md <<EOF
 Protects your files against bit rot and bad sectors with per-file par2 parity.
 

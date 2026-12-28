@@ -105,6 +105,12 @@ Checked 1520 files (212.4GB) in 3412s: 1517 intact, 0 repaired, 3 damaged, 0 unr
   permissions and timestamp.
 - **Unrecoverable:** the damage is bigger than the recovery data can cover. Restore that
   file from a backup. Then run `update`, which notices the restored file and protects it again.
+- **Parity damaged:** your file is fine, but its recovery data isn't. `repair` makes it anew.
+- **Not checked:** the file could not be opened, and the line says why (no permission, in
+  use by another program, folder unreadable). Fix that and verify again.
+
+If a line says that parts of a file *can't be read*, the drive has bad sectors. Parbit
+rebuilds them, but the drive may be failing: copy everything off it and check its health.
 
 Want to look at what was wrong? Set `KEEP_DAMAGED` to `yes`: after each repair the
 damaged copy is kept in `.parbit-quarantine/` (delete it when you're done).
@@ -168,7 +174,8 @@ drive, and everything (scripts, data, parity, settings) travels with it.
 On Linux this creates a systemd user timer. On Windows it creates a Task Scheduler
 task. Each scheduled run does an `update`, then a full `repair` (or only a `verify` if
 you set `AUTO_REPAIR` to `no`), at low priority, and shows a desktop notification if
-something needs your attention. A run missed because the computer was off happens at
+something needs your attention. Whatever a scheduled repair replaces is kept in
+`.parbit-quarantine/`. A run missed because the computer was off happens at
 the next start. While the drive isn't connected, nothing happens (on Linux the run is
 skipped; on Windows the task just records that it couldn't find the script).
 

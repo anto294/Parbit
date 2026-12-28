@@ -9,7 +9,7 @@
 | `bin/par2.exe` | par2cmdline for Windows, unmodified ([provenance](../bin/README.txt)) |
 | `tests.sh`, `tests.ps1` | end-to-end tests |
 | `tests/fixture-linux/` | parity made by `parbit.sh`, checked by `tests.ps1` |
-| `tests/fixture-windows/` | parity made by `parbit.ps1`, checked by `tests.sh` (once exported) |
+| `tests/fixture-windows/` | parity made by `parbit.ps1`, checked by `tests.sh` |
 | `make-release.sh` | builds the release packages |
 
 The two versions are kept in step, function by function, and share the on-disk format
@@ -22,9 +22,15 @@ The tests run the real scripts with real par2 in temporary folders, simulating b
 by overwriting bytes while keeping size and timestamp.
 
 ```
-./tests.sh               # Linux: all tests
+./tests.sh               # Linux: all tests, in parallel
 ./tests.sh rename        # only tests whose name contains "rename"
+KEEP=1 ./tests.sh menu   # keep the temporary folders, to look at a failure
 ```
+
+Some Linux tests need something more, and are skipped without it: a C compiler (to make a
+sector unreadable), Python (to use the menu), user namespaces (for a full, read-only or
+case-insensitive drive). They pass with par2 0.8.1 (Debian, Ubuntu), 2.0 and 2.1, and with
+bash 4.4 and later. To try another par2, put it first in `PATH`.
 
 ```
 powershell -ExecutionPolicy Bypass -File tests.ps1            # Windows
@@ -47,7 +53,8 @@ Linux and Windows are released separately from the same commit:
 | Linux | `v<version>` | `Parbit-<version>-linux.tar.gz` |
 | Windows | `v<version>-windows` | `Parbit-<version>-windows.zip` + par2cmdline source |
 
-1. Update `VERSION` in `parbit.sh` and `parbit.ps1`, and `CHANGELOG.md`.
+1. Update `VERSION` in `parbit.sh` and `parbit.ps1`, and `CHANGELOG.md` (with the date:
+   its section becomes the release notes).
 2. Commit. `./make-release.sh` refuses to build from uncommitted changes, checks that
    both versions match, runs `tests.sh`, and writes the packages, `SHA256SUMS` and
    release notes to `dist/`.

@@ -53,6 +53,7 @@ Parbit\
 | `ignore` | opens Notepad (or `%VISUAL%` / `%EDITOR%`) |
 | repairs | keep ACLs, the read-only attribute and hard links |
 | skipped entries | symbolic links and junctions |
+| files open in a program | reported as `NOT CHECKED` if the program doesn't let others read them; on Linux they are checked |
 
 ## One drive, two systems
 
@@ -73,7 +74,7 @@ interrupted on one system is completed by the next run on the other.
 
 Use **exFAT** (or NTFS) for a drive shared with Linux: both systems read and write it.
 If the two computers use different time zones, timestamps may appear shifted; Parbit
-recognises this (see [time-zone shifts](how-it-works.md#time-zone-shifts)) and only
+recognises this (see [time-zone shifts](how-it-works.md#time-zone-shifts-and-other-file-systems)) and only
 records the new time after checking the content.
 
 Ignore patterns are **case-sensitive** on Windows too, so both systems protect exactly
@@ -93,8 +94,8 @@ the `.bat`. If you run `parbit.ps1` directly, use
 **Strange characters instead of ✓ or →.** Use Windows Terminal, or a console font with
 those symbols. The output is UTF-8.
 
-**A file can't be checked: "being used by another process".** Close the program that
-keeps it open (some apps lock their files) and run the command again.
+**"NOT CHECKED … being used by another process".** Close the program that keeps the file
+open (some apps lock their files) and run the command again.
 
 **Paths longer than 260 characters.** Enable long paths in Windows (Group Policy
 *Enable Win32 long paths*, or the `LongPathsEnabled` registry value).

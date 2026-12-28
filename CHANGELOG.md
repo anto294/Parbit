@@ -1,5 +1,64 @@
 # Changelog
 
+## 2.2 — unreleased
+
+A full review of both versions, with every defect reproduced before fixing it.
+
+### Fixed: cases where data or parity could be lost
+- **An interrupted repair could destroy the file.** Ctrl+C, a power cut or an unplugged
+  drive while the repaired content was being written left the file cut short, and the next
+  `update` took it for an edit. The file is no longer emptied first, Ctrl+C waits for the
+  end of the write, and after a power cut `repair` finishes the job.
+- **A file saved while Parbit was checking it could be put back to its old content** by a
+  scheduled run. A file that changed during the check or the repair is now left alone.
+- Files in a folder that can't be read (permissions, disk error) counted as deleted, and
+  `update` removed their parity.
+- Linux, exFAT and FAT drives: changing only the case of a name (`Foto` → `foto`) removed
+  the parity of the file, or of everything in the folder.
+- Damage could end up in new parity when the files had been copied to a drive with coarser
+  timestamps (NTFS, exFAT, FAT), or moved and shifted by a time zone between two updates.
+- On a full disk, `.parbit.state` and `.parbit.conf` could be emptied.
+
+### Fixed: files that were not really protected
+- **Bad sectors.** par2 gives up on a file with an unreadable sector, and Parbit called it
+  unrecoverable. Now the readable parts are copied and the rest is rebuilt from the parity.
+- Linux: names with `\`, control characters or an encoding other than UTF-8, and folders
+  whose name ends in `..` (`Album...`), were reported as damaged and could not be repaired.
+  Parity already made for them works again.
+- Linux: read-only files could not be repaired.
+- Moved files could be reported as "NOT repairable" when their old folder's name was taken
+  by a file, or their new folder was read-only.
+- Linux: a schedule never ran if the path contained quotes or an apostrophe
+  (`/media/L'archivio`). If that's your case, run `schedule <freq>` again.
+- Linux: `parbit/` or `.parbit/` being a link to another folder made Parbit find nothing.
+- A file that can't be opened (no permission, in use by another program) was reported as
+  damaged. It is now `NOT CHECKED`, with the reason.
+- Windows: a file with brackets in its name (`photo[1].jpg`) could not be repaired if there
+  was one without them (`photo1.jpg`) next to it.
+- Windows: hidden `.parbit*` files stopped every run with an error; a problem with one file
+  no longer stops the check of the others.
+
+### New
+- **`verify` checks the parity too.** Damaged recovery data is reported, and `repair`
+  rebuilds it. Parity that can't be used at all is replaced as well, with a warning.
+- Scheduled runs always keep what a repair replaces in `.parbit-quarantine/`, because
+  nobody is watching them.
+- Moved files with the same size and time are told apart by their name.
+
+### Changed
+- `-n` works only with `update`: before, `-n repair` really repaired.
+- Unknown options and unexpected arguments are refused, and `verify` with a path that
+  matches nothing returns 3 instead of 0.
+- `-q` also shows repairable damage and what was repaired.
+- If all protected files are gone, `update` always asks before removing their parity, even
+  with fewer than 5 files.
+- Ignore list: parentheses are ordinary characters, so `*(1).jpg` works on Linux too. Both
+  systems now read all patterns in the same way.
+- Linux: par2 0.8 (Debian, Ubuntu) is many times faster while the computer is busy.
+- Smaller fixes: `log` returned 1; `PARBIT_REDUNDANCY` ended up in the settings; Ctrl+D
+  counted as yes; an invalid setting or an arrow key closed the menu; `$EDITOR` can have
+  options.
+
 ## 2.1.2 — 2026-11-29
 
 The Windows version is no longer a beta: it passed the full test suite, a manual run of
@@ -15,6 +74,12 @@ other way round) on Windows 11.
 - "1 file" instead of "1 files"; ✓ instead of ✔, which Windows Terminal drew as an emoji.
 - The log marks notifications that were not shown (`NOTIFY (not shown)`), and
   `.parbit.conf` names both `parbit.sh` and `parbit.bat`.
+
+## 2.1.1 — 2026-11-29
+
+### Fixed
+- Windows: every `update` failed ("REDUNDANCY" not found).
+- Windows: `.parbit.lock` was left behind after a run.
 
 ## 2.1 — 2026-11-29
 
