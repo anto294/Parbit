@@ -522,17 +522,29 @@ function Meta-Restamp([string]$dir, [string]$st) {
     $m = Meta-Get $dir; Meta-Write $dir $st $m.R $m.Alias $m.Name
 }
 
+# Two states of a file -> their times in nanoseconds; $null if the size differs (or before 1970)
+function Time-Gap([string]$old, [string]$cur) {
+    $form = '^(\d+) (\d{1,10})\.(\d{9})$'
+    if ($old -notmatch $form) { return $null }; $size = $Matches[1]; $a = [long]($Matches[2] + $Matches[3])
+    if ($cur -notmatch $form -or $Matches[1] -ne $size) { return $null }; $b = [long]($Matches[2] + $Matches[3])
+    return @{ Old = $a; New = $b; Gap = [math]::Abs($b - $a) }
+}
+# The same time, as the other system stores it: on exFAT and FAT, Windows keeps only even
+# seconds, Linux hundredths too. So less than 2 seconds apart, and one is an even second.
+function Same-Time([string]$old, [string]$cur) {
+    if ($old -eq $cur) { return $true }
+    $gap = Time-Gap $old $cur; if (-not $gap) { return $false }
+    return ($gap.Gap -lt 2000000000 -and ($gap.Old % 2000000000 -eq 0 -or $gap.New % 2000000000 -eq 0))
+}
 # Same size and a new time that no edit would give: moved by a whole number of quarter
 # hours (time zone or DST, on exFAT/FAT drives used elsewhere), or rounded to what another
 # file system can store (100 ns on NTFS, 10 ms on exFAT, 1 or 2 s on others), or both.
 function Clock-Shift([string]$old, [string]$cur) {
-    $form = '^(\d+) (\d{1,10})\.(\d{9})$'
-    if ($old -notmatch $form) { return $false }; $size = $Matches[1]; $a = [long]($Matches[2] + $Matches[3])   # nanoseconds
-    if ($cur -notmatch $form -or $Matches[1] -ne $size) { return $false }; $b = [long]($Matches[2] + $Matches[3])
-    $quarter = [long]900000000000; $diff = [math]::Abs($b - $a)
-    if ($diff -eq 0 -or $diff -gt 104 * $quarter + 2000000000) { return $false }   # up to 26 hours
-    $rest = $diff % $quarter; if ($rest -gt $quarter / 2) { $rest = $quarter - $rest }
-    foreach ($g in 1, 100, 1000, 1000000, 10000000, 1000000000, 2000000000) { if ($rest -lt $g -and $b % $g -eq 0) { return $true } }
+    if (Same-Time $old $cur) { return $true }
+    $quarter = [long]900000000000
+    $gap = Time-Gap $old $cur; if (-not $gap -or $gap.Gap -gt 104 * $quarter + 2000000000) { return $false }   # up to 26 hours
+    $rest = $gap.Gap % $quarter; if ($rest -gt $quarter / 2) { $rest = $quarter - $rest }
+    foreach ($g in 1, 100, 1000, 1000000, 10000000, 1000000000, 2000000000) { if ($rest -lt $g -and $gap.New % $g -eq 0) { return $true } }
     return $false
 }
 
@@ -643,7 +655,7 @@ function Scan {
         $script:DATA_BYTES += $fi.Length
         $m = Meta-Get (SPath $rel)
         if (-not $m) { $script:NEW.Add($rel); $newst[$rel] = $st }
-        elseif ($st -ne $m.State) { $script:MOD.Add($rel) }
+        elseif ($st -ne $m.State -and -not (Same-Time $m.State $st)) { $script:MOD.Add($rel) }
         else { $script:UNCH++; if ($m.R -ne [string]$CFG.REDUNDANCY) { $script:STALE_R.Add($rel) } }
     }
     foreach ($rel in (List-Protected)) {
@@ -655,7 +667,7 @@ function Scan {
 
     # moves: pair vanished and new files by what they have in common, only when unambiguous.
     # First with the same name (it tells apart equal files in a renamed folder), then under
-    # any name, then also moved by a time zone.
+    # any name, then with a time that only looks different (time zone, other system).
     foreach ($pass in 'same name', 'any name', 'any zone') {
         if (-not ($script:DEL.Count -and $script:NEW.Count)) { return }
         $delkey = @{}; $delst = @{}; $dcount = @{}; $ncount = @{}; $gone = @{}; $came = @{}; $keys = @{}
@@ -678,7 +690,7 @@ function Scan {
 function Move-Key([string]$pass, [string]$st, [string]$rel) {
     if ($pass -eq 'same name') { return "$st/" + $rel.Substring($rel.LastIndexOf('/') + 1) }
     if ($pass -eq 'any name') { return $st }
-    if ($st -match '^(\d+) (\d+)\.(\d{9})$') { return "$($Matches[1]) $([long]$Matches[2] % 900).$($Matches[3])" }   # the time within a quarter of an hour
+    if ($st -match '^(\d+) (\d+)\.') { return "$($Matches[1]) $([math]::Floor(([long]$Matches[2] % 900) / 2))" }   # the even second within a quarter of an hour
     return ''
 }
 
@@ -1098,7 +1110,7 @@ function Verify-File([string]$rel, [bool]$fix, $t) {
     if ($rc -ne 0 -and (File-State $f) -ne $st) { Say "${DIM}~ modified during the check (run update): $rel${RST}"; $t.stale++; return }
     $why = ''; if ($script:UNREADABLE) { $BAD_SECTORS[$rel] = $true; $why = " (parts of it can't be read: the drive may be failing)" }
 
-    if ($st -ne $old -and $rc -ne 9) {
+    if ($rc -ne 9 -and -not (Same-Time $old $st)) {
         # same size, new timestamp: time-zone shift, "touch", or a same-size edit
         if ($rc -eq 0) {
             Meta-Restamp $d $st; Log "restamped: $rel"

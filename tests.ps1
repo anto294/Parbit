@@ -66,7 +66,7 @@ function Run-Test([string]$name, [scriptblock]$body) {
     $script:CUR = @()
     [Console]::Write($name.PadRight(44))
     try { & $body | Out-Null } catch { $script:CUR += "    EXCEPTION: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))" }
-    Set-Location $ROOT
+    Set-Location $ROOT; [Environment]::CurrentDirectory = $ROOT
     if ($script:CUR.Count) { 'FAIL'; $script:CUR | ForEach-Object { "  | $_" }; $script:FAIL++; $script:FAILED += $name }
     else { 'ok'; $script:PASS++ }
 }
@@ -326,10 +326,24 @@ Run-Test 'other_file_system' { # copied to a drive with coarser times: damage mu
     foreach ($n in $set.Keys) { Rnd "parbit\$n.bin" 50000; Copy-Item "parbit\$n.bin" "ref.$n"; [IO.File]::SetLastWriteTimeUtc((Full "parbit\$n.bin"), $day.AddTicks($set[$n])) }
     Pb update | Out-Null; foreach ($n in $set.Keys) { Rot "parbit\$n.bin" 9000 }
     [IO.File]::SetLastWriteTimeUtc((Full 'parbit\exfat.bin'), $day.AddHours(2).AddTicks(1200000))   # 10 ms, and two hours of time zone
-    [IO.File]::SetLastWriteTimeUtc((Full 'parbit\fat.bin'), $day.AddSeconds(1))                     # 2 s, rounded up
+    [IO.File]::SetLastWriteTimeUtc((Full 'parbit\fat.bin'), $day.AddSeconds(1))                     # 2 s, rounded up: counts as the same time
     [IO.File]::SetLastWriteTimeUtc((Full 'parbit\edit.bin'), $day.AddSeconds(103).AddTicks(5000000))  # a real edit
-    $o = Pb update; Check 'one edit, two damaged' (Has $o '1 refreshed, 0 removed, 0 errors, 2 damaged')
+    $o = Pb update; Check 'one edit, one damaged' (Has $o '1 refreshed, 0 removed, 0 errors, 1 damaged'); Check 'the edit' (Has $o 'refreshed: edit.bin')
     Pb repair | Out-Null; Check 'exfat repaired' (Same 'parbit\exfat.bin' 'ref.exfat'); Check 'fat repaired' (Same 'parbit\fat.bin' 'ref.fat')
+}
+
+Run-Test 'two_systems' { # one exFAT drive: Windows stores even seconds, Linux hundredths; neither is an edit
+    Setup 'two_systems'
+    $day = New-Object DateTime 2024, 5, 6, 7, 8, 0, ([DateTimeKind]::Utc)
+    $set = @{ windows = 2.0; linux = 4.63; moved = 7.63 }
+    foreach ($n in $set.Keys) { Rnd "parbit\$n.bin" 50000; Copy-Item "parbit\$n.bin" "ref.$n"; [IO.File]::SetLastWriteTimeUtc((Full "parbit\$n.bin"), $day.AddMilliseconds(1000 * $set[$n])) }
+    if ([IO.File]::GetLastWriteTimeUtc((Full 'parbit\linux.bin')) -ne $day.AddMilliseconds(4630)) { return }   # Windows can't store hundredths on exFAT
+    Pb update | Out-Null; foreach ($n in $set.Keys) { Rot "parbit\$n.bin" 9000 }
+    [IO.File]::SetLastWriteTimeUtc((Full 'parbit\windows.bin'), $day.AddMilliseconds(2630)); [IO.File]::SetLastWriteTimeUtc((Full 'parbit\linux.bin'), $day.AddSeconds(4))
+    Move-Item 'parbit\moved.bin' 'parbit\new name.bin'; [IO.File]::SetLastWriteTimeUtc((Full 'parbit\new name.bin'), $day.AddSeconds(6))
+    $o = Pb update; Check 'no edits, one move' (Has $o '0 new, 0 refreshed, 0 removed, 0 errors, 1 moved')
+    Pb repair | Out-Null
+    Check 'windows repaired' (Same 'parbit\windows.bin' 'ref.windows'); Check 'linux repaired' (Same 'parbit\linux.bin' 'ref.linux'); Check 'moved, and repaired' (Same 'parbit\new name.bin' 'ref.moved')
 }
 
 Run-Test 'parity_damaged' { # the parity can rot too
@@ -461,7 +475,7 @@ if ($Export) {
     "Exported Windows-made parity to $dst (run ./tests.sh fixture on Linux)"
 }
 
-Set-Location $HERE
+Set-Location $HERE; [Environment]::CurrentDirectory = $HERE   # or the folder is in use, and can't be removed
 Remove-Item $ROOT -Recurse -Force -ErrorAction SilentlyContinue
 ''
 "$($script:PASS) passed, $($script:FAIL) failed"

@@ -568,15 +568,31 @@ t_moved_and_time_zone() { # renamed on a computer in another time zone, and dama
 t_other_file_system() { # copied to a drive that stores coarser times: damage must not become "correct" parity
     setup other_file_system
     local f t i=0
-    for f in ntfs exfat fat ext3 edit; do rnd parbit/$f.bin 50000; touch -d "2024-05-06 07:08:0$((i+=1)).123456789" parbit/$f.bin; cp parbit/$f.bin ref.$f; done
+    for f in ntfs exfat fat edit ext3; do rnd parbit/$f.bin 50000; touch -d "2024-05-06 07:08:0$((i+=1)).123456789" parbit/$f.bin; cp parbit/$f.bin ref.$f; done
     pb update >/dev/null; for f in ntfs exfat fat ext3 edit; do rot parbit/$f.bin 9000; done
     touch -d "2024-05-06 07:08:01.123456700" parbit/ntfs.bin       # 100 ns
     touch -d "2024-05-06 09:08:02.120000000" parbit/exfat.bin      # 10 ms, and two hours of time zone
-    touch -d "2024-05-06 07:08:04" parbit/fat.bin                  # 2 s, rounded up
-    touch -d "2024-05-06 07:08:04" parbit/ext3.bin                 # 1 s
+    touch -d "2024-05-06 07:08:04" parbit/fat.bin                  # 2 s, rounded up: counts as the same time
+    touch -d "2024-05-06 07:08:05" parbit/ext3.bin                 # 1 s
     touch -d "2024-05-06 07:09:44.5" parbit/edit.bin               # a real edit
-    local out; out="$(pb update)"; check "one edit, four damaged" has "$out" "1 refreshed, 0 removed, 0 errors, 4 damaged"
+    local out; out="$(pb update)"; check "one edit, three damaged" has "$out" "1 refreshed, 0 removed, 0 errors, 3 damaged"
     pb repair >/dev/null; for f in ntfs exfat fat ext3; do check "$f repaired" cmp -s parbit/$f.bin ref.$f; done
+}
+
+t_two_systems() { # one exFAT drive: Windows stores even seconds, Linux hundredths; neither is an edit
+    setup two_systems
+    local f out day='2024-05-06 07:08'; mkdir ref
+    for f in windows linux moved; do rnd parbit/$f.bin 50000; done
+    touch -d "$day:02" parbit/windows.bin; touch -d "$day:04.63" parbit/linux.bin; touch -d "$day:07.63" parbit/moved.bin
+    cp parbit/* ref; pb update >/dev/null; for f in windows linux moved; do rot parbit/$f.bin 9000; done
+    touch -d "$day:02.63" parbit/windows.bin                                        # protected on Windows, now on Linux
+    touch -d "$day:04" parbit/linux.bin                                             # protected on Linux, now on Windows
+    mv parbit/moved.bin "parbit/new name.bin"; touch -d "$day:06" "parbit/new name.bin"   # and renamed there
+    out="$(pb update)"; check "no edits, one move" has "$out" "0 new, 0 refreshed, 0 removed, 0 errors, 1 moved, 1 damaged"
+    pb repair >/dev/null; for f in windows linux; do check "$f repaired" cmp -s parbit/$f.bin ref/$f.bin; done
+    check "moved, and repaired" cmp -s "parbit/new name.bin" ref/moved.bin
+    touch -d "$day:02" parbit/windows.bin; touch -d "$day:04.63" parbit/linux.bin
+    out="$(pb verify)"; check "nothing to say on the way back" hasnt "$out" "timestamp"; check "all intact" has "$out" "3 intact"
 }
 
 t_case_rename() { # exFAT, FAT: a new case in a name is still the same file

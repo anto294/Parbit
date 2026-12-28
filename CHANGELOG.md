@@ -20,7 +20,8 @@ A full review of both versions, with every defect reproduced before fixing it.
   PowerShell in a way that a typographic apostrophe (`Don’t stop.mp3`) could break, and a
   specially made name could exploit.
 - Damage could end up in new parity when the files had been copied to a drive with coarser
-  timestamps (NTFS, exFAT, FAT), or moved and shifted by a time zone between two updates.
+  timestamps (NTFS, exFAT, FAT), when an exFAT drive went from one system to the other, or
+  when a file was moved and shifted by a time zone between two updates.
 - On a full disk, `.parbit.state` and `.parbit.conf` could be emptied.
 
 ### Fixed: files that were not really protected
@@ -45,6 +46,8 @@ A full review of both versions, with every defect reproduced before fixing it.
   no longer stops the check of the others.
 
 ### New
+- An exFAT drive used on both systems is no longer checked in full by `update` each time it
+  changes computer, because Windows and Linux store its times with a different precision.
 - On exFAT and FAT drives, Linux reads the files from the drive when it checks them, even if
   they are still in memory because they were just copied.
 - **`verify` checks the parity too.** Damaged recovery data is reported, and `repair`

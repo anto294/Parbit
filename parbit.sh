@@ -396,18 +396,29 @@ meta_restamp() { # parity_dir new_state
     meta_write "$1" "$2" "$M_R" "$M_ALIAS" "$M_NAME"
 }
 
+# Two states of a file -> T_OLD, T_NEW, T_GAP in nanoseconds; fails if the size differs
+time_gap() { # old_state new_state
+    [[ "$1|$2" =~ ^([0-9]+)\ ([0-9]+)\.([0-9]{9})\|([0-9]+)\ ([0-9]+)\.([0-9]{9})$ ]] || return 1   # (or before 1970)
+    [[ "${BASH_REMATCH[1]}" == "${BASH_REMATCH[4]}" ]] || return 1
+    T_OLD=$(( 10#${BASH_REMATCH[2]}${BASH_REMATCH[3]} )) T_NEW=$(( 10#${BASH_REMATCH[5]}${BASH_REMATCH[6]} ))
+    T_GAP=$(( T_NEW > T_OLD ? T_NEW - T_OLD : T_OLD - T_NEW ))
+}
+# The same time, as the other system stores it: on exFAT and FAT, Windows keeps only even
+# seconds, Linux hundredths too. So less than 2 seconds apart, and one is an even second.
+same_time() { # old_state new_state
+    [[ "$1" == "$2" ]] && return 0
+    time_gap "$1" "$2" && (( T_GAP < 2000000000 && (T_OLD % 2000000000 == 0 || T_NEW % 2000000000 == 0) ))
+}
 # Same size and a new time that no edit would give: moved by a whole number of quarter
 # hours (time zone or DST, on exFAT/FAT drives used elsewhere), or rounded to what another
 # file system can store (100 ns on NTFS, 10 ms on exFAT, 1 or 2 s on others), or both.
 clock_shift() { # old_state new_state
-    local o="${1#* }" n="${2#* }" d r g quarter=900000000000
-    [[ "$1|$2" =~ ^([0-9]+)\ [0-9]+\.[0-9]{9}\|([0-9]+)\ [0-9]+\.[0-9]{9}$ ]] || return 1
-    [[ "${BASH_REMATCH[1]}" == "${BASH_REMATCH[2]}" ]] || return 1
-    o=$(( 10#${o/./} )); n=$(( 10#${n/./} )); d=$(( n > o ? n - o : o - n ))   # nanoseconds
-    (( d > 0 && d <= 104 * quarter + 2000000000 )) || return 1                 # up to 26 hours
-    r=$(( d % quarter )); (( r > quarter / 2 )) && r=$(( quarter - r ))
+    local r g quarter=900000000000
+    same_time "$1" "$2" && return 0
+    time_gap "$1" "$2" && (( T_GAP <= 104 * quarter + 2000000000 )) || return 1   # up to 26 hours
+    r=$(( T_GAP % quarter )); (( r > quarter / 2 )) && r=$(( quarter - r ))
     for g in 1 100 1000 1000000 10000000 1000000000 2000000000; do
-        (( r < g && n % g == 0 )) && return 0
+        (( r < g && T_NEW % g == 0 )) && return 0
     done
     return 1
 }
@@ -542,7 +553,7 @@ scan() {
         fmt_state "$size" "$t"
         DATA_BYTES=$(( DATA_BYTES + size ))
         if ! meta_get "$STORE/$rel"; then NEW+=("$rel"); newst["$rel"]="$ST"
-        elif [[ "$ST" != "$M_STATE" ]]; then MOD+=("$rel")
+        elif ! same_time "$M_STATE" "$ST"; then MOD+=("$rel")
         else
             ((UNCH++))
             [[ "$M_R" != "$REDUNDANCY" ]] && STALE_R+=("$rel")
@@ -564,7 +575,7 @@ scan() {
 
     # moves: pair vanished and new files by what they have in common, only when unambiguous.
     # First with the same name (it tells apart equal files in a renamed folder), then under
-    # any name, then also moved by a time zone.
+    # any name, then with a time that only looks different (time zone, other system).
     local pass
     for pass in same_name any_name any_zone; do
         ((${#DEL[@]} && ${#NEW[@]})) || return 0
@@ -592,8 +603,8 @@ move_key() { # pass state rel -> KEY
     case $1 in
         same_name) KEY="$2/${3##*/}" ;;
         any_name)  KEY="$2" ;;
-        any_zone)  [[ "$2" =~ ^([0-9]+)\ ([0-9]+)\.([0-9]{9})$ ]] || return 1     # the time within a quarter of an hour
-                   KEY="${BASH_REMATCH[1]} $(( 10#${BASH_REMATCH[2]} % 900 )).${BASH_REMATCH[3]}" ;;
+        any_zone)  [[ "$2" =~ ^([0-9]+)\ ([0-9]+)\. ]] || return 1     # the even second within a quarter of an hour
+                   KEY="${BASH_REMATCH[1]} $(( 10#${BASH_REMATCH[2]} % 900 / 2 ))" ;;
     esac
 }
 
@@ -1014,7 +1025,7 @@ cmd_verify() { # mode(0 verify, 1 repair) [paths...]
         fi
         why=''; if ((UNREADABLE)); then BAD_SECTORS["$rel"]=1; why=" (parts of it can't be read: the drive may be failing)"; fi
 
-        if [[ "$st" != "$old" ]] && ((rc != 9)); then
+        if ((rc != 9)) && ! same_time "$old" "$st"; then
             # same size, new timestamp: time-zone shift, "touch", or a same-size edit
             if ((rc == 0)); then
                 meta_restamp "$d" "$st"; log "restamped: $rel"

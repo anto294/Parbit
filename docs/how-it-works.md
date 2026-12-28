@@ -90,6 +90,11 @@ is unchanged but time differs:
   to 26 hours), rounded to what a file system can store, or both → reported as damage,
   parity kept so `repair` can fix it.
 
+On an exFAT or FAT drive used with both systems, the same file can also show two slightly
+different times: Windows stores only even seconds there, Linux hundredths too. Times less
+than 2 seconds apart, one of which is an even second, therefore count as the same time, and
+`update` doesn't read the file again each time the drive changes computer.
+
 ## Block size and redundancy
 
 par2 splits a file into blocks and creates recovery blocks. Any damaged block can be
