@@ -31,8 +31,8 @@ parbit 2.2  /media/archive
 
 Hard disks, SSDs and USB sticks occasionally return wrong data without reporting any
 error: a flipped bit, a sector that went bad while the drive sat in a drawer. Backups
-don't help if they copy the damage too. Parbit stores a few percent of recovery data
-next to your files and checks them when you ask, or on a schedule.
+don't help if they copy the damage too. Parbit stores recovery data next to your files
+(about 20% of their size by default) and checks them when you ask, or on a schedule.
 
 - **Per-file parity.** Adding, editing or deleting a file only touches its own parity:
   there's no huge archive to rebuild.
@@ -68,7 +68,7 @@ protect there.
 
 **Windows 10/11:** download `Parbit-<version>-windows.zip` from the release
 named *for Windows*. Nothing to install (`par2.exe` is included): double-click
-`parbit.bat`, or run `parbit.bat update` and `parbit.bat verify` in a terminal.
+`parbit.bat`, or run `.\parbit.bat update` and `.\parbit.bat verify` in a terminal.
 
 Using one drive on both systems? Unpack both packages in the same folder.
 
@@ -79,15 +79,15 @@ months (or let a schedule do it). The [user guide](docs/guide.md) walks you thro
 
 | You want to… | Run |
 |---|---|
-| protect new and edited files | `parbit.sh update` |
-| see what's protected and what's pending | `parbit.sh status` |
-| check every file | `parbit.sh verify` |
-| check and fix damaged files | `parbit.sh repair` |
-| check just one folder | `parbit.sh verify parbit/photos` |
-| check automatically every week | `parbit.sh schedule weekly` |
-| change the amount of recovery data | `parbit.sh config REDUNDANCY 10` |
+| protect new and edited files | `./parbit.sh update` |
+| see what's protected and what's pending | `./parbit.sh status` |
+| check every file | `./parbit.sh verify` |
+| check and fix damaged files | `./parbit.sh repair` |
+| check just one folder | `./parbit.sh verify parbit/photos` |
+| check automatically every week | `./parbit.sh schedule weekly` |
+| change the amount of recovery data | `./parbit.sh config REDUNDANCY 10` |
 
-On Windows, use `parbit.bat` with the same commands. The [command reference](docs/reference.md)
+On Windows, use `.\parbit.bat` with the same commands. The [command reference](docs/reference.md)
 covers all commands, options and exit codes.
 
 ## What it does not do

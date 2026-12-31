@@ -118,7 +118,7 @@ run `repair` again.
 `config NOTIFY all` also notifies successful runs, which is handy for a test.
 
 **The scheduled check never runs (Linux).**
-`parbit.sh schedule status` shows the timer. User timers run only while you're logged
+`./parbit.sh schedule status` shows the timer. User timers run only while you're logged
 in, unless lingering is enabled: `loginctl enable-linger $USER`. Logs:
 `journalctl --user -u 'parbit-*'`.
 

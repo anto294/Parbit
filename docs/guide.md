@@ -1,7 +1,7 @@
 # User guide
 
 This guide takes you from download to a protected, regularly checked folder. Commands
-are shown for Linux (`./parbit.sh`); on Windows use `parbit.bat` with the same commands,
+are shown for Linux (`./parbit.sh`); on Windows use `.\parbit.bat` with the same commands,
 or double-click it for the menu.
 
 - [Install](#install)
