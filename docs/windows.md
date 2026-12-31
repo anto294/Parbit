@@ -35,12 +35,15 @@ Parbit\
 - **From a terminal** (Command Prompt, PowerShell, Windows Terminal), in the Parbit folder:
 
   ```
-  parbit.bat update
-  parbit.bat verify
-  parbit.bat repair parbit\photos
-  parbit.bat schedule weekly
-  parbit.bat help
+  .\parbit.bat update
+  .\parbit.bat verify
+  .\parbit.bat repair parbit\photos
+  .\parbit.bat schedule weekly
+  .\parbit.bat help
   ```
+
+  PowerShell needs the `.\` to start a program from the current folder; Command Prompt
+  accepts it too.
 
   See the [command reference](reference.md). Paths may use `\` or `/`.
 
